@@ -415,6 +415,8 @@ const songPlaceholder = (role) => {
   const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
   return `${n}${suffix} Song`;
 };
+// true for a task labelled like "Song 1" / "1st Song" / "2nd Song" (used to list the songs under the Program label on the print sheet)
+const isSongTask = (task) => /^(?:song\s*\d+|\d+\s*(?:st|nd|rd|th)\s+song)$/i.test(norm(task));
 // Song roles (Song 1, Song 2...) copy the first service to the other services.
 // Can be turned off per role in Manage teams.
 const copiesFirstSlot = (role) => {
@@ -3764,14 +3766,37 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       return role && role.hasVerse ? ((openEvent.verses || {})[key] || "") : "";
     };
     // one merged notes cell down the whole table, goes in the first body row
+    // Song rows ("1st Song", "2nd Song"...) are not printed as table rows: their titles are listed under the
+    // Program label (e.g. PRAISE AND WORSHIP) instead. Returns the rows that stay + the song titles per program row.
+    const buildPhase = (phaseId) => {
+      const full = expandProgramSets(openEvent, computed.filter((c) => c.phase === phaseId));
+      const rows = [];
+      const songs = {};
+      let headIdx = -1;
+      full.forEach((c, i) => {
+        const startsProgram = i === 0 || !!norm(c.row.program);
+        if (startsProgram) headIdx = rows.length;
+        const head = rows[headIdx];
+        if (!startsProgram && !c.time && isSongTask(c.row.task) && head && norm(head.row.program)) {
+          const title = c.row.fixedText || eventVolunteer(openEvent, setRoleKey(openEvent, c.row.linkedRole, c.row.programSet));
+          if (norm(title)) (songs[headIdx] = songs[headIdx] || []).push(title);
+          return;
+        }
+        rows.push(c);
+      });
+      return { rows, songs };
+    };
+    const phaseData = { before: buildPhase("before"), during: buildPhase("during"), after: buildPhase("after") };
+    const totalBodyRows = phaseData.before.rows.length + phaseData.during.rows.length + phaseData.after.rows.length;
     let notesPlaced = false;
     const takeNotesCell = () => {
       if (notesPlaced) return null;
       notesPlaced = true;
-      return <td key="notes" rowSpan={computed.length + 2} style={styles.sheetTd}></td>;
+      return <td key="notes" rowSpan={totalBodyRows + 2} style={styles.sheetTd}></td>;
     };
     const renderPhaseRows = (phaseId) => {
-      const group = expandProgramSets(openEvent, computed.filter((c) => c.phase === phaseId));
+      const group = phaseData[phaseId].rows;
+      const phaseSongs = phaseData[phaseId].songs;
       const timeSpans = spanList(group.map((c, i) => i === 0 || !!c.time));
       const programSpans = spanList(group.map((c, i) => i === 0 || !!norm(c.row.program)));
       // rows with "merge volunteer with row above" share the cell of the row above (left, vertically centered)
@@ -3791,10 +3816,12 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               {row.program}
               {(() => {
                 const subLines = (row.programSubRoles || []).map((k) => eventVolunteer(openEvent, setRoleKey(openEvent, k, row.programSet))).filter((v) => norm(v));
-                if (subLines.length === 0 && !norm(row.programNote)) return null;
+                const songLines = phaseSongs[i] || [];
+                if (subLines.length === 0 && songLines.length === 0 && !norm(row.programNote)) return null;
                 return (
                   <div style={{ fontWeight: 400, fontSize: 10.5, marginTop: 4 }}>
                     {subLines.map((v, idx) => <div key={idx}>{v}</div>)}
+                    {songLines.map((v, idx) => <div key={`song-${idx}`}>{v}</div>)}
                     {norm(row.programNote) && <div>{row.programNote}</div>}
                   </div>
                 );
@@ -6543,29 +6570,8 @@ function MasterListView({ config, monthState, updateMonthState, week, slot, year
       });
     };
 
-    // Song rows (1st Song, 2nd Song...) are shown under the Program label (e.g. PRAISE AND WORSHIP)
-    // instead of as their own table rows. Only for sections that have a Program label.
-    const isSongRow = (sec, row) => {
-      if (!norm(sec.program)) return false;
-      if (row.linkedRole) {
-        const [tId, rId] = row.linkedRole.split("::");
-        const tm = config.teams.find((t) => t.id === tId);
-        const rl = tm && tm.roles.find((r) => r.id === rId);
-        if (rl && songNumber(rl) !== null) return true;
-      }
-      return !row.linkedRole && songNumber({ name: row.task || "" }) !== null;
-    };
-    const tableRowsOf = (sec) => {
-      const vis = (sec.rows || []).filter((row) => rowVisibleForWeek(row, week));
-      const rest = vis.filter((row) => !isSongRow(sec, row));
-      return rest.length ? rest : vis; // never leave a section with no rows
-    };
-    const songRowsOf = (sec) => {
-      const vis = (sec.rows || []).filter((row) => rowVisibleForWeek(row, week));
-      return vis.filter((row) => isSongRow(sec, row) && !tableRowsOf(sec).includes(row));
-    };
     // one merged notes cell down the whole table, goes in the first body row
-    const bodyRowCount = program.sections.reduce((n, sec) => n + (sec.kind === "divider" ? 1 : tableRowsOf(sec).length), 0);
+    const bodyRowCount = program.sections.reduce((n, sec) => n + (sec.kind === "divider" ? 1 : (sec.rows || []).filter((row) => rowVisibleForWeek(row, week)).length), 0);
     // "merge volunteer with row above" can go across sections; a divider band breaks it
     // ...but only when it is ticked AND the name is the same as the row above; different names stay separate
     const volMerge = {};
@@ -6573,7 +6579,7 @@ function MasterListView({ config, monthState, updateMonthState, week, slot, year
     let volHeadValue = "";
     program.sections.forEach((sec) => {
       if (sec.kind === "divider") { volHeadId = null; volHeadValue = ""; return; }
-      tableRowsOf(sec).forEach((row) => {
+      (sec.rows || []).filter((row) => rowVisibleForWeek(row, week)).forEach((row) => {
         const rowValue = normKey(resolvePrintRow(config, monthState, week, slot, row).value);
         if (row.mergeVolAbove && volHeadId && rowValue && rowValue === volHeadValue) {
           volMerge[row.id] = { start: false, span: 0 };
@@ -6667,15 +6673,11 @@ function MasterListView({ config, monthState, updateMonthState, week, slot, year
                     </tr>
                   );
                 }
-                const visibleRows = tableRowsOf(section);
+                const visibleRows = (section.rows || []).filter((row) => rowVisibleForWeek(row, week));
                 if (visibleRows.length === 0) return null;
                 const extraLines = (section.programSubRoles || [])
                   .map((tag) => resolveRoleTagValue(config, monthState, week, slot, tag))
                   .filter((v) => norm(v));
-                // songs moved under the Program label
-                const songLines = songRowsOf(section)
-                  .map((r) => ({ row: r, value: resolvePrintRow(config, monthState, week, slot, r) }))
-                  .filter((x) => x.value.editable || norm(x.value.value));
 
                 const timings = visibleRows.map((r) => resolveRowTiming(r, week, slot, timeOffset));
                 const isBlankTiming = (t) => !norm(t.time) && !norm(t.duration);
@@ -6702,18 +6704,9 @@ function MasterListView({ config, monthState, updateMonthState, week, slot, year
                       {i === 0 && (
                         <td rowSpan={visibleRows.length} style={{ ...styles.sheetTd, fontWeight: 700, verticalAlign: "middle", whiteSpace: "pre-wrap" }}>
                           {section.program || ""}
-                          {(extraLines.length > 0 || songLines.length > 0) && (
+                          {extraLines.length > 0 && (
                             <div style={{ fontWeight: 400, fontSize: 10.5, marginTop: 4 }}>
                               {extraLines.map((v, idx) => <div key={idx}>{v}</div>)}
-                              {songLines.map(({ row: sr, value: sv }) => (
-                                <div key={sr.id}>
-                                  {sv.editable ? (
-                                    <input className="no-print-interactive" value={sv.value} onChange={(e) => setCustomValue(sr.id, e.target.value)}
-                                      placeholder={songPlaceholder({ name: sr.task || "" }) || "—"}
-                                      style={{ width: "100%", boxSizing: "border-box", border: "none", background: "transparent", fontSize: 10.5, textAlign: "center", fontFamily: "system-ui, sans-serif", outline: "none" }} />
-                                  ) : sv.value}
-                                </div>
-                              ))}
                             </div>
                           )}
                         </td>
