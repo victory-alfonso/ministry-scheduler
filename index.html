@@ -1908,6 +1908,20 @@ function reconcileSongRoles(block, team) {
   for (let k = 2; k <= n; k++) { const s = songSameAs(block, k); if (s) cfg[`s${k}`] = s; }
   return { ...block, songs: n, songCfg: cfg, roles: [...next, ...custom] };
 }
+// A program can be tied to one Worship Team set (row.programSet = 2, 3...): its linked roles then read that set's names.
+// Set 1 / no set = the normal role key. A set that reuses another set's lineup reads the source set.
+function setRoleKey(event, key, setNo) {
+  const n = parseInt(setNo, 10) || 0;
+  if (!key || n < 2) return key;
+  const [teamId, roleId] = splitRoleKey(key);
+  const block = ((event && event.ministries) || []).find((b) => b.teamId === teamId && (parseInt(b.songs, 10) || 0) >= n);
+  if (!block) return key;
+  let k = n, guard = 0;
+  while (k > 1 && songSameAs(block, k) && guard++ < 12) k = songSameAs(block, k);
+  if (k === 1) return key;
+  const r = (block.roles || []).find((x) => x.song === k && x.baseRoleId === roleId);
+  return r ? blockRoleKey(block, r) : key;
+}
 // rows shown under a ministry on the sheet / read-only list. With 2+ sets each set gets a heading line
 // ({ kind: "head", set, sameAs }), followed by its roles unless it reuses another set's lineup.
 function blockDisplayRows(block) {
@@ -2509,6 +2523,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       programNote: first ? first.programNote || "" : "",
       afterId: "",
       programSubRoles: first ? first.programSubRoles || [] : [],
+      programSet: first ? first.programSet || 0 : 0,
       tasks: group ? group.map((r) => ({ id: r.id, task: r.task || "", linkedRole: r.linkedRole || "", fixedText: r.fixedText || "", mergeVolAbove: !!r.mergeVolAbove })) : [blankTask()],
     });
   };
@@ -2542,6 +2557,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           duration: i === 0 ? m.duration : "", startAt: i === 0 ? m.startAt : "",
           program: i === 0 ? m.program : "", programNote: i === 0 ? m.programNote : "",
           programSubRoles: i === 0 ? m.programSubRoles : [],
+          programSet: m.programSet || 0,
         };
       });
       const rest = m.rowIds ? old.filter((r) => !m.rowIds.includes(r.id)) : old;
@@ -2618,6 +2634,20 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <input value={m.program} onChange={(ev) => setM("program", ev.target.value)} placeholder="e.g. PRAISE AND WORSHIP" autoFocus
               style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", fontWeight: 700 }} />
           </div>
+          {(() => {
+            const wb = (openEvent.ministries || []).find((b) => (parseInt(b.songs, 10) || 0) >= 2 && isWorshipTeam((config.teams || []).find((t) => t.id === b.teamId)));
+            if (!wb) return null;
+            return (
+              <div style={{ marginBottom: 14 }}>
+                <div style={lbl}>{wb.title || "Worship Team"} set for this program (names come from that set)</div>
+                <select value={m.programSet || 0} onChange={(ev) => setM("programSet", parseInt(ev.target.value, 10) || 0)}
+                  style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box" }}>
+                  <option value={0}>No set (1st Set names)</option>
+                  {Array.from({ length: parseInt(wb.songs, 10) }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{ordinalNum(k)} Set</option>)}
+                </select>
+              </div>
+            );
+          })()}
           {norm(m.startAt) ? (
             <div style={{ fontSize: 11.5, color: "var(--t6B6B6B)", marginBottom: 14 }}>Awtomatikong ilalagay sa tamang pwesto ayon sa Start at.</div>
           ) : (
@@ -2831,18 +2861,18 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                     const first = group[0];
                     const time = (computed.find((c) => c.row.id === first.id) || {}).time;
                     const keys = [];
-                    group.forEach((r) => { if (r.linkedRole) keys.push(r.linkedRole); });
-                    (first.programSubRoles || []).forEach((k) => keys.push(k));
+                    group.forEach((r) => { if (r.linkedRole) keys.push(setRoleKey(ev, r.linkedRole, first.programSet)); });
+                    (first.programSubRoles || []).forEach((k) => keys.push(setRoleKey(ev, k, first.programSet)));
                     const filled = keys.filter((k) => norm(eventVolunteer(ev, k))).length;
                     const complete = keys.length > 0 && filled === keys.length;
                     const lines = group.map((r) => {
                       const info = linkedLabel(r.linkedRole);
                       const label = norm(r.task) || (info && info.role) || "";
-                      const value = r.linkedRole ? eventVolunteer(ev, r.linkedRole) : r.fixedText;
+                      const value = r.linkedRole ? eventVolunteer(ev, setRoleKey(ev, r.linkedRole, r.programSet)) : r.fixedText;
                       const verse = r.linkedRole ? ((ev.verses || {})[r.linkedRole] || "") : "";
                       return { id: r.id, label, value, verse };
                     }).filter((l) => norm(l.label) || norm(l.value));
-                    const subLines = (first.programSubRoles || []).map((k) => ({ k, label: (linkedLabel(k) || {}).role || "", value: eventVolunteer(ev, k) }));
+                    const subLines = (first.programSubRoles || []).map((k) => ({ k, label: (linkedLabel(k) || {}).role || "", value: eventVolunteer(ev, setRoleKey(ev, k, first.programSet)) }));
                     const title = norm(first.program) || norm(first.task) || "Untitled program";
                     return (
                       <div key={first.id} onClick={() => { if (canEdit) openProgramModal(phase.id, group); }}
@@ -3491,7 +3521,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 const time = (computed.find((c) => c.row.id === first.id) || {}).time;
                 const lines = group.map((r) => {
                   const info = linkedLabel(r.linkedRole);
-                  return { id: r.id, label: norm(r.task) || (info && info.role) || "", value: r.linkedRole ? eventVolunteer(selEvent, r.linkedRole) : r.fixedText };
+                  return { id: r.id, label: norm(r.task) || (info && info.role) || "", value: r.linkedRole ? eventVolunteer(selEvent, setRoleKey(selEvent, r.linkedRole, r.programSet)) : r.fixedText };
                 }).filter((l) => norm(l.label) || norm(l.value));
                 return (
                   <div key={first.id} style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "8px 11px", marginBottom: 6 }}>
@@ -3633,7 +3663,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       const programSpans = spanList(group.map((c, i) => i === 0 || !!norm(c.row.program)));
       // rows with "merge volunteer with row above" share the cell of the row above (left, vertically centered)
       // (only when the name is the same as the row above; different names stay separate)
-      const volValues = group.map((c) => normKey(c.row.fixedText || eventVolunteer(openEvent, c.row.linkedRole)));
+      const volValues = group.map((c) => normKey(c.row.fixedText || eventVolunteer(openEvent, setRoleKey(openEvent, c.row.linkedRole, c.row.programSet))));
       const volSpans = spanList(group.map((c, i) => i === 0 || !(c.row.mergeVolAbove && volValues[i] && volValues[i] === volValues[i - 1])));
       return group.map(({ row, time, durationText }, i) => (
         <tr key={row.id}>
@@ -3647,7 +3677,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <td rowSpan={programSpans[i]} style={{ ...styles.sheetTd, fontWeight: 700, verticalAlign: "middle", whiteSpace: "pre-wrap" }}>
               {row.program}
               {(() => {
-                const subLines = (row.programSubRoles || []).map((k) => eventVolunteer(openEvent, k)).filter((v) => norm(v));
+                const subLines = (row.programSubRoles || []).map((k) => eventVolunteer(openEvent, setRoleKey(openEvent, k, row.programSet))).filter((v) => norm(v));
                 if (subLines.length === 0 && !norm(row.programNote)) return null;
                 return (
                   <div style={{ fontWeight: 400, fontSize: 10.5, marginTop: 4 }}>
@@ -3666,7 +3696,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           </td>
           {volSpans[i] > 0 && (
             <td rowSpan={volSpans[i]} style={volSpans[i] > 1 ? { ...styles.sheetTd, verticalAlign: "middle", textAlign: "left" } : styles.sheetTd}>
-              {row.fixedText || eventVolunteer(openEvent, row.linkedRole)}
+              {row.fixedText || eventVolunteer(openEvent, setRoleKey(openEvent, row.linkedRole, row.programSet))}
             </td>
           )}
           <td style={{ ...styles.sheetTd, textAlign: "center" }}>
