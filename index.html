@@ -2905,7 +2905,31 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             ))}
                           </div>
                         )}
-                        {(block.roles || []).map((r) => {
+                        {isWorshipTeam(team) && (
+                          <div style={{ marginBottom: 10, padding: "8px 10px", borderRadius: 8, border: "1px dashed rgba(255,255,255,0.25)" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                              <span>Number of songs</span>
+                              <select value={parseInt(block.songs, 10) || ""} onChange={(e) => setSongCount(block, parseInt(e.target.value, 10) || 0)} style={{ ...dInput, width: "auto", maxWidth: 110 }}>
+                                <option value="" style={{ background: "#1F3864" }}>Not set</option>
+                                {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n} style={{ background: "#1F3864" }}>{n}</option>)}
+                              </select>
+                            </div>
+                            {(parseInt(block.songs, 10) || 0) > 1 && Array.from({ length: parseInt(block.songs, 10) - 1 }, (_, i) => i + 2).map((k) => (
+                              <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginTop: 6 }}>
+                                <span style={{ minWidth: 52 }}>Song {k}</span>
+                                <select value={songSameAs(block, k) || ""} onChange={(e) => setSongSameAs(block, k, parseInt(e.target.value, 10) || 0)} style={{ ...dInput, flex: 1, width: "auto" }}>
+                                  <option value="" style={{ background: "#1F3864" }}>Different names per role</option>
+                                  {Array.from({ length: k - 1 }, (_, j) => j + 1).map((j) => <option key={j} value={j} style={{ background: "#1F3864" }}>Same lineup as Song {j}</option>)}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {blockDisplayRows(block).map((item) => {
+                          if (item.kind === "same") {
+                            return <div key={`same-${item.song}`} style={{ fontSize: 12, opacity: 0.75, marginBottom: 6 }}>Song {item.song}: same lineup as Song {item.sameAs}</div>;
+                          }
+                          const r = item.r;
                           const v = eventVolunteer(ev, blockRoleKey(block, r));
                           return (
                             <div key={r.id} style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
@@ -2940,7 +2964,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                       {ministries.map((b) => (
                         <div key={b.id} style={cardBox}>
                           <div style={{ fontWeight: 700, fontSize: 13.5, color: "#FFFFFF", marginBottom: 4 }}>{b.title}</div>
-                          {(b.roles || []).map((r) => {
+                          {blockDisplayRows(b).map((item) => {
+                            if (item.kind === "same") return <div key={`same-${item.song}`} style={{ fontSize: 12.5, opacity: 0.7 }}>Song {item.song}: same lineup as Song {item.sameAs}</div>;
+                            const r = item.r;
                             const v = eventVolunteer(ev, blockRoleKey(b, r));
                             return (
                               <div key={r.id} style={{ fontSize: 12.5 }}>
@@ -3681,10 +3707,15 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         <col />
                       </colgroup>
                       <tbody>
-                        {(block.roles || []).map((r) => (
-                          <tr key={r.id}>
-                            <td style={styles.sheetTd}>{r.label}</td>
-                            <td style={styles.sheetTd}>{eventVolunteer(openEvent, blockRoleKey(block, r))}</td>
+                        {blockDisplayRows(block).map((item) => item.kind === "same" ? (
+                          <tr key={`same-${item.song}`}>
+                            <td style={styles.sheetTd}>Song {item.song}</td>
+                            <td style={styles.sheetTd}>Same as Song {item.sameAs}</td>
+                          </tr>
+                        ) : (
+                          <tr key={item.r.id}>
+                            <td style={styles.sheetTd}>{item.r.label}</td>
+                            <td style={styles.sheetTd}>{eventVolunteer(openEvent, blockRoleKey(block, item.r))}</td>
                           </tr>
                         ))}
                       </tbody>
