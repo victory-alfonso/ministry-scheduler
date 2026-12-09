@@ -246,6 +246,26 @@
 <script type="text/babel">
 const { useState, useEffect, useCallback, useRef, useMemo } = React;
 
+// Remembers which page/view the person is on, so a browser refresh puts them back where they were.
+// Stored per browser tab (sessionStorage); a value that is no longer valid falls back to the default.
+function usePersistedState(key, initial, isValid) {
+  const storageKey = "ministry-scheduler-nav-" + key;
+  const [val, setVal] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw !== null) {
+        const v = JSON.parse(raw);
+        if (!isValid || isValid(v)) return v;
+      }
+    } catch (e) { /* ignore */ }
+    return typeof initial === "function" ? initial() : initial;
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(storageKey, JSON.stringify(val)); } catch (e) { /* ignore */ }
+  }, [storageKey, val]);
+  return [val, setVal];
+}
+
 // ============================================================
 // Victory Alfonso — standalone installable version, synced
 // live across everyone using it via Firebase Realtime Database.
@@ -1583,17 +1603,17 @@ function App() {
   const now = new Date();
   // Start on the coming Sunday (today if it's Sunday) so the right week is open
   const startSunday = upcomingSunday(now);
-  const [year, setYear] = useState(startSunday.getFullYear());
-  const [month, setMonth] = useState(startSunday.getMonth() + 1);
+  const [year, setYear] = usePersistedState("year", startSunday.getFullYear(), (v) => Number.isInteger(v) && v >= 2000 && v <= 2200);
+  const [month, setMonth] = usePersistedState("month", startSunday.getMonth() + 1, (v) => Number.isInteger(v) && v >= 1 && v <= 12);
   const [config, setConfig] = useState(null);
   const [monthState, setMonthState] = useState(null);
   const [loadedKey, setLoadedKey] = useState(null);
   const loadedKeyRef = useRef(null);
   const monthLoading = FIREBASE_CONFIGURED && loadedKey !== periodKey(year, month);
-  const [week, setWeek] = useState(Math.ceil(startSunday.getDate() / 7));
-  const [slot, setSlot] = useState(SLOTS[0]);
-  const [activeTeamId, setActiveTeamId] = useState(DEFAULT_TEAMS[0].id);
-  const [tab, setTab] = useState("assign");
+  const [week, setWeek] = usePersistedState("week", Math.ceil(startSunday.getDate() / 7), (v) => Number.isInteger(v) && v >= 1 && v <= 6);
+  const [slot, setSlot] = usePersistedState("slot", SLOTS[0], (v) => SLOTS.includes(v));
+  const [activeTeamId, setActiveTeamId] = usePersistedState("team", DEFAULT_TEAMS[0].id, (v) => typeof v === "string" && !!v);
+  const [tab, setTab] = usePersistedState("tab", "assign", (v) => ["myschedule", "assign", "info", "master", "events", "manage"].includes(v));
   const [authUser, setAuthUser] = useState(undefined); // undefined = checking, null = signed out
   const [entryScreen, setEntryScreen] = useState("choice"); // "choice" | "login" | "quickview" — only used while signed out
   // Firebase mutates auth.currentUser in place when updateProfile() resolves,
@@ -2433,11 +2453,11 @@ function RecRadio({ name, checked, onChange, label, disabled }) {
 }
 
 function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
-  const [openId, setOpenId] = useState(null);
-  const [mode, setMode] = useState("list"); // list | detail | print
+  const [openId, setOpenId] = usePersistedState("events-open", null, (v) => v === null || typeof v === "string");
+  const [mode, setMode] = usePersistedState("events-mode", "list", (v) => ["list", "detail", "print"].includes(v)); // list | detail | print
   const [setsDraft, setSetsDraft] = useState({}); // Worship Team "Number of sets" picked but not yet applied (Proceed), keyed by ministry block id
   const [eventSearch, setEventSearch] = useState("");
-  const [backMode, setBackMode] = useState("detail"); // where Back goes from the print preview
+  const [backMode, setBackMode] = usePersistedState("events-back", "detail", (v) => v === "detail" || v === "list"); // where Back goes from the print preview
   const [repeatConfirm, setRepeatConfirm] = useState(false); // "Apply repeat" confirmation
   const [repeatOptions, setRepeatOptions] = useState(false); // Repeat options popup
   const [repPick, setRepPick] = useState(null); // month/year shown by the repeat date picker: { id, year, month }
@@ -2540,6 +2560,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   }, [mode]);
   const events = (config.events || []).slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
   const openEvent = events.find((e) => e.id === openId);
+  // after a refresh, if the remembered event is gone (deleted, or not loaded for this person), go back to the list
+  useEffect(() => {
+    if (mode !== "list" && !openEvent) { setOpenId(null); setMode("list"); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, openEvent]);
   const printSettings = config.printSettings || {};
 
   const updateEvent = (id, updater) => updateConfig((prev) => ({
@@ -4741,8 +4766,8 @@ function CompactNavItem({ icon, label, active, onClick, dim, locked, small }) {
 
 function AssignView({ config, updateConfig, monthState, updateMonthState, week, setWeek, slot, team, year, month, locked, isMobile, userName, onPrevMonth, onNextMonth }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [mode, setMode] = useState("edit"); // "edit" | "print"
-  const [showEvents, setShowEvents] = useState(false); // this ministry's view of the Events tab
+  const [mode, setMode] = usePersistedState("assign-mode", "edit", (v) => v === "edit" || v === "print"); // "edit" | "print"
+  const [showEvents, setShowEvents] = usePersistedState("assign-events", false, (v) => typeof v === "boolean"); // this ministry's view of the Events tab
   const [exporting, setExporting] = useState(null); // null | "image" | "pdf"
   const sheetRef = useRef(null);
   // The Online/Onsite Prayer ministry meets on Thursdays (week n = the nth Thursday) and has a single box per role.
@@ -6303,7 +6328,7 @@ const PRINT_EXTRA_COL_LABEL = "Notes";
 const SHEET_BOX_LABEL_WIDTH = "58%";
 
 function MasterListView({ config, monthState, updateMonthState, week, slot, year, month }) {
-  const [view, setView] = useState("list");
+  const [view, setView] = usePersistedState("master-view", "list", (v) => v === "list" || v === "print");
   const [search, setSearch] = useState("");
   const [exporting, setExporting] = useState(null); // null | "image" | "pdf"
   const sheetRef = useRef(null);
