@@ -3048,6 +3048,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                                 <button onClick={() => { setSongCount(block, draft); setSetsDraft((cur) => { const c = { ...cur }; delete c[block.id]; return c; }); }}
                                   style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>{setCount ? "Update" : "Proceed"}</button>
                               )}
+                              <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", marginLeft: "auto" }}>
+                                <input type="checkbox" checked={!block.hideInPrint} onChange={(e) => updateMinistry(block.id, (b) => ({ ...b, hideInPrint: !e.target.checked }))} />
+                                Show this card on the print sheet
+                              </label>
                             </div>
                           );
                         })()}
@@ -3856,7 +3860,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 </tbody>
               </table>
               {(() => {
-                const ministries = openEvent.ministries || [];
+                const ministries = (openEvent.ministries || []).filter((b) => !b.hideInPrint); // "Show this card on the print sheet" unticked = left out
                 const renderMinistry = (block) => (
                   <div key={block.id} style={{ marginBottom: 14 }}>
                     <div style={styles.sheetSectionHead}>{(block.title || "").toUpperCase()}</div>
