@@ -524,6 +524,43 @@ function migrateGuitarSplit(cfg) {
   return mark({ ...cfg, teams: nextTeams, events: cfg.events ? events : cfg.events });
 }
 
+// One-time: make sure the Worship Team has "Bass Guitar" and "3rd Song" roles, and add them to the Worship Team
+// block of every event (set cards then get them too). Skipped per role when a matching role already exists.
+function migrateWorshipRoles(cfg) {
+  if (cfg.migrations && cfg.migrations.worshipRoles) return cfg;
+  const mark = (c) => ({ ...c, migrations: { ...(c.migrations || {}), worshipRoles: true } });
+  const teams = cfg.teams || [];
+  const ti = teams.findIndex((t) => t.id === "music");
+  if (ti < 0) return mark(cfg);
+  const roles = (teams[ti].roles || []).slice();
+  const ensure = (test, want, afterTest) => {
+    const found = roles.find((x) => test.test(x.name || ""));
+    if (found) return found;
+    const at = roles.findIndex((x) => afterTest.test(x.name || ""));
+    const id = roles.some((x) => x.id === want.id) ? `${want.id}-${Date.now().toString(36)}` : want.id;
+    const created = { id, name: want.name };
+    roles.splice(at >= 0 ? at + 1 : roles.length, 0, created);
+    return created;
+  };
+  const bass = ensure(/bass/i, { id: "bass-guitar", name: "Bass Guitar" }, /guitar/i);
+  const third = ensure(/3rd\s*song/i, { id: "song-3", name: "3rd Song" }, /2nd\s*song/i);
+  const team = { ...teams[ti], roles };
+  const order = (id) => { const i = roles.findIndex((x) => x.id === id); return i < 0 ? 999 : i; };
+  const events = (cfg.events || []).map((e) => ({
+    ...e,
+    ministries: (e.ministries || []).map((b) => {
+      if (b.teamId !== "music") return b;
+      const cur = b.roles || [];
+      const added = [bass, third].filter((r) => !cur.some((x) => x.roleId === r.id)).map((r) => ({ id: uid(), roleId: r.id, label: r.name, value: "" }));
+      if (added.length === 0) return b;
+      const base = [...cur.filter((x) => x.roleId), ...added].sort((a, c) => order(a.roleId) - order(c.roleId));
+      const nb = { ...b, roles: [...base, ...cur.filter((x) => !x.roleId)] };
+      return (parseInt(nb.songs, 10) || 0) > 0 ? reconcileSongRoles(nb, team) : nb;
+    }),
+  }));
+  return mark({ ...cfg, teams: teams.map((t, i) => (i === ti ? team : t)), events: cfg.events ? events : cfg.events });
+}
+
 // One-time move of the "Online Prayer Lead" role out of Team JESUS Prayer into its own ministry.
 // Runs in memory on load (and is saved with the next normal save), so it is safe to repeat.
 function migratePrayerMeetingTeam(cfg) {
@@ -1633,7 +1670,7 @@ function App() {
           ...t,
           roles: t.roles || [],
         }));
-        setConfig(migrateGuitarSplit(migratePrayerMeetingTeam({ ...emptyConfig(), ...val, teams: safeTeams, printProgram: val.printProgram || defaultPrintProgram() })));
+        setConfig(migrateWorshipRoles(migrateGuitarSplit(migratePrayerMeetingTeam({ ...emptyConfig(), ...val, teams: safeTeams, printProgram: val.printProgram || defaultPrintProgram() }))));
         return;
       }
       if (migratedRef.current) return;
