@@ -1883,9 +1883,9 @@ const splitRoleKey = (key) => {
 };
 const rowMinutes = (row) => (parseInt(row.duration, 10) > 0 ? parseInt(row.duration, 10) : 0);
 
-// ---- Worship Team songs: a ministry block can list N songs. Song 1 uses the team's normal roles; every other
-// song either has its own set of names per role ("Different lineup") or is "Same as Song X". Roles of songs
-// 2+ are stored as custom roles tagged { song, baseRoleId } so names, print and conflict checks keep working.
+// ---- Worship Team sets: a ministry block can have N sets (block.songs = N). Set 1 uses the team's normal roles; every other
+// set either has its own names per role or is "Same as 1st Set". Roles of sets 2+ are stored as custom roles
+// tagged { song: setNumber, baseRoleId } so names, print and conflict checks keep working.
 const isWorshipTeam = (team) => !!team && (team.id === "music" || /worship/i.test(team.name || ""));
 const songSameAs = (block, k) => { const v = parseInt((block.songCfg || {})[`s${k}`], 10); return v >= 1 && v < k ? v : null; };
 function reconcileSongRoles(block, team) {
@@ -1895,11 +1895,11 @@ function reconcileSongRoles(block, team) {
   const custom = roles.filter((r) => !r.roleId && !r.song);
   const old = roles.filter((r) => r.song);
   const nameOf = (r) => { const tr = ((team && team.roles) || []).find((x) => x.id === r.roleId); return tr ? tr.name : r.label; };
-  const next = base.map((r) => ({ ...r, label: n > 1 ? `Song 1 – ${nameOf(r)}` : nameOf(r) }));
+  const next = base.map((r) => ({ ...r, label: n > 1 ? `1st Set – ${nameOf(r)}` : nameOf(r) }));
   for (let k = 2; k <= n; k++) {
     if (songSameAs(block, k)) continue;
     base.forEach((b) => {
-      const label = `Song ${k} – ${nameOf(b)}`;
+      const label = `${ordinalNum(k)} Set – ${nameOf(b)}`;
       const found = old.find((o) => o.song === k && o.baseRoleId === b.roleId);
       next.push(found ? { ...found, label } : { id: uid(), roleId: null, label, value: "", song: k, baseRoleId: b.roleId });
     });
@@ -1908,7 +1908,8 @@ function reconcileSongRoles(block, team) {
   for (let k = 2; k <= n; k++) { const s = songSameAs(block, k); if (s) cfg[`s${k}`] = s; }
   return { ...block, songs: n, songCfg: cfg, roles: [...next, ...custom] };
 }
-// rows shown under a ministry on the sheet / read-only list: roles, plus a "Same as Song X" line for songs that reuse a lineup
+// rows shown under a ministry on the sheet / read-only list. With 2+ sets each set gets a heading line
+// ({ kind: "head", set, sameAs }), followed by its roles unless it reuses another set's lineup.
 function blockDisplayRows(block) {
   const roles = block.roles || [];
   const n = parseInt(block.songs, 10) || 0;
@@ -1916,8 +1917,8 @@ function blockDisplayRows(block) {
   const out = [];
   for (let k = 1; k <= n; k++) {
     const same = k > 1 ? songSameAs(block, k) : null;
-    if (same) out.push({ kind: "same", song: k, sameAs: same });
-    else roles.filter((r) => (k === 1 ? r.roleId : r.song === k)).forEach((r) => out.push({ kind: "role", r }));
+    out.push({ kind: "head", set: k, sameAs: same });
+    if (!same) roles.filter((r) => (k === 1 ? r.roleId : r.song === k)).forEach((r) => out.push({ kind: "role", r }));
   }
   roles.filter((r) => !r.roleId && !r.song).forEach((r) => out.push({ kind: "role", r }));
   return out;
@@ -2319,6 +2320,7 @@ function RecRadio({ name, checked, onChange, label, disabled }) {
 function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [openId, setOpenId] = useState(null);
   const [mode, setMode] = useState("list"); // list | detail | print
+  const [setsDraft, setSetsDraft] = useState({}); // Worship Team "Number of sets" picked but not yet applied (Proceed), keyed by ministry block id
   const [eventSearch, setEventSearch] = useState("");
   const [backMode, setBackMode] = useState("detail"); // where Back goes from the print preview
   const [repeatConfirm, setRepeatConfirm] = useState(false); // "Apply repeat" confirmation
@@ -2905,30 +2907,55 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             ))}
                           </div>
                         )}
-                        {isWorshipTeam(team) && (
-                          <div style={{ marginBottom: 10, padding: "8px 10px", borderRadius: 8, border: "1px dashed rgba(255,255,255,0.25)" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
-                              <span>Number of songs</span>
-                              <select value={parseInt(block.songs, 10) || ""} onChange={(e) => setSongCount(block, parseInt(e.target.value, 10) || 0)} style={{ ...dInput, width: "auto", maxWidth: 110 }}>
+                        {isWorshipTeam(team) && (() => {
+                          const setCount = parseInt(block.songs, 10) || 0;
+                          const draft = setsDraft[block.id] !== undefined ? setsDraft[block.id] : setCount;
+                          return (
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginBottom: 10, flexWrap: "wrap" }}>
+                              <span>Number of sets</span>
+                              <select value={draft || ""} onChange={(e) => setSetsDraft((cur) => ({ ...cur, [block.id]: parseInt(e.target.value, 10) || 0 }))} style={{ ...dInput, width: "auto", maxWidth: 110 }}>
                                 <option value="" style={{ background: "#1F3864" }}>Not set</option>
                                 {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n} style={{ background: "#1F3864" }}>{n}</option>)}
                               </select>
+                              {draft !== setCount && (
+                                <button onClick={() => { setSongCount(block, draft); setSetsDraft((cur) => { const c = { ...cur }; delete c[block.id]; return c; }); }}
+                                  style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>{setCount ? "Update" : "Proceed"}</button>
+                              )}
                             </div>
-                            {(parseInt(block.songs, 10) || 0) > 1 && Array.from({ length: parseInt(block.songs, 10) - 1 }, (_, i) => i + 2).map((k) => (
-                              <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginTop: 6 }}>
-                                <span style={{ minWidth: 52 }}>Song {k}</span>
-                                <select value={songSameAs(block, k) || ""} onChange={(e) => setSongSameAs(block, k, parseInt(e.target.value, 10) || 0)} style={{ ...dInput, flex: 1, width: "auto" }}>
-                                  <option value="" style={{ background: "#1F3864" }}>Different names per role</option>
-                                  {Array.from({ length: k - 1 }, (_, j) => j + 1).map((j) => <option key={j} value={j} style={{ background: "#1F3864" }}>Same lineup as Song {j}</option>)}
-                                </select>
+                          );
+                        })()}
+                        {isWorshipTeam(team) && (parseInt(block.songs, 10) || 0) >= 2 && Array.from({ length: parseInt(block.songs, 10) }, (_, i) => i + 1).map((k) => {
+                          const same = k > 1 ? songSameAs(block, k) : null;
+                          const setRoles = (block.roles || []).filter((r) => (k === 1 ? r.roleId : r.song === k));
+                          const plainName = (r) => {
+                            const tr = (team.roles || []).find((x) => x.id === (r.roleId || r.baseRoleId));
+                            return tr ? tr.name : r.label;
+                          };
+                          return (
+                            <div key={k} style={{ ...cardBox, marginBottom: 10, background: "rgba(255,255,255,0.06)" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+                                <b style={{ fontSize: 13.5 }}>{ordinalNum(k)} Set</b>
+                                {k > 1 && (
+                                  <select value={same || ""} onChange={(e) => setSongSameAs(block, k, parseInt(e.target.value, 10) || 0)} style={{ ...dInput, flex: 1, width: "auto", minWidth: 150 }}>
+                                    <option value="" style={{ background: "#1F3864" }}>Different names per role</option>
+                                    {Array.from({ length: k - 1 }, (_, j) => j + 1).map((j) => <option key={j} value={j} style={{ background: "#1F3864" }}>Same lineup as {ordinalNum(j)} Set</option>)}
+                                  </select>
+                                )}
                               </div>
-                            ))}
-                          </div>
-                        )}
-                        {blockDisplayRows(block).map((item) => {
-                          if (item.kind === "same") {
-                            return <div key={`same-${item.song}`} style={{ fontSize: 12, opacity: 0.75, marginBottom: 6 }}>Song {item.song}: same lineup as Song {item.sameAs}</div>;
-                          }
+                              {same ? (
+                                <div style={{ fontSize: 12, opacity: 0.75 }}>Same lineup as {ordinalNum(same)} Set</div>
+                              ) : setRoles.length === 0 ? (
+                                <div style={{ fontSize: 12, opacity: 0.6 }}>No roles picked above yet.</div>
+                              ) : setRoles.map((r) => (
+                                <div key={r.id} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
+                                  <div style={{ flex: "0 0 38%", fontSize: 12.5 }}>{plainName(r)}</div>
+                                  <input value={eventVolunteer(ev, blockRoleKey(block, r))} onChange={(e) => setEventName(blockRoleKey(block, r), e.target.value)} placeholder="Name" style={{ ...dInput, flex: 1, width: "auto" }} />
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                        {blockDisplayRows(block).filter((item) => item.kind === "role" && !((parseInt(block.songs, 10) || 0) >= 2 && isWorshipTeam(team) && (item.r.roleId || item.r.song))).map((item) => {
                           const r = item.r;
                           const v = eventVolunteer(ev, blockRoleKey(block, r));
                           return (
@@ -2965,7 +2992,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         <div key={b.id} style={cardBox}>
                           <div style={{ fontWeight: 700, fontSize: 13.5, color: "#FFFFFF", marginBottom: 4 }}>{b.title}</div>
                           {blockDisplayRows(b).map((item) => {
-                            if (item.kind === "same") return <div key={`same-${item.song}`} style={{ fontSize: 12.5, opacity: 0.7 }}>Song {item.song}: same lineup as Song {item.sameAs}</div>;
+                            if (item.kind === "head") return <div key={`head-${item.set}`} style={{ fontSize: 12.5, fontWeight: 700, marginTop: 6 }}>{ordinalNum(item.set)} Set{item.sameAs ? <span style={{ fontWeight: 400, opacity: 0.7 }}> — same as {ordinalNum(item.sameAs)} Set</span> : null}</div>;
                             const r = item.r;
                             const v = eventVolunteer(ev, blockRoleKey(b, r));
                             return (
@@ -3022,6 +3049,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const team = teams.find((t) => t.id === b.teamId);
     if (!n) { const { songs, songCfg, ...rest } = b; return { ...rest, roles: (b.roles || []).filter((r) => !r.song).map((r) => { const tr = r.roleId && team && (team.roles || []).find((x) => x.id === r.roleId); return tr ? { ...r, label: tr.name } : r; }) }; }
     return reconcileSongRoles({ ...b, songs: n }, team);
+  });
+  const setEventName = (key, value) => updateEvent(openId, (e) => {
+    const next = { ...(e.assignments || {}) };
+    if (norm(value)) next[key] = value; else delete next[key];
+    return { ...e, assignments: next };
   });
   const setSongSameAs = (block, k, sameAs) => updateMinistry(block.id, (b) => {
     const cfg = { ...(b.songCfg || {}) };
@@ -3707,10 +3739,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         <col />
                       </colgroup>
                       <tbody>
-                        {blockDisplayRows(block).map((item) => item.kind === "same" ? (
-                          <tr key={`same-${item.song}`}>
-                            <td style={styles.sheetTd}>Song {item.song}</td>
-                            <td style={styles.sheetTd}>Same as Song {item.sameAs}</td>
+                        {blockDisplayRows(block).map((item) => item.kind === "head" ? (
+                          <tr key={`head-${item.set}`}>
+                            <td colSpan={2} style={{ ...styles.sheetTd, fontWeight: 700 }}>{ordinalNum(item.set).toUpperCase()} SET{item.sameAs ? ` — SAME AS ${ordinalNum(item.sameAs).toUpperCase()} SET` : ""}</td>
                           </tr>
                         ) : (
                           <tr key={item.r.id}>
