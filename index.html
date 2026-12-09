@@ -1951,6 +1951,37 @@ function setRoleKey(event, key, setNo) {
   const r = (block.roles || []).find((x) => x.song === k && x.baseRoleId === roleId);
   return r ? blockRoleKey(block, r) : key;
 }
+// The roles + names of one Worship Team set, in order (a set that reuses another set's lineup reads that set).
+function programSetRows(event, setNo) {
+  const n = parseInt(setNo, 10) || 0;
+  if (n < 1) return [];
+  const block = ((event && event.ministries) || []).find((b) => (parseInt(b.songs, 10) || 0) >= n && isWorshipTeam({ id: b.teamId, name: b.title }));
+  if (!block) return [];
+  let k = n, guard = 0;
+  while (k > 1 && songSameAs(block, k) && guard++ < 12) k = songSameAs(block, k);
+  return (block.roles || []).filter((r) => (k === 1 ? r.roleId : r.song === k)).map((r) => ({
+    id: r.id, label: String(r.label || "").replace(/^\d+(?:st|nd|rd|th) Set – /, ""), value: eventVolunteer(event, blockRoleKey(block, r)),
+  }));
+}
+// Print sheet: a program tied to a set lists that set's roles and names by itself (a blank first row is used for the first role).
+function expandProgramSets(event, list) {
+  const out = [];
+  list.forEach((c) => {
+    const r = c.row;
+    const startsGroup = norm(r.duration) || norm(r.startAt) || norm(r.program);
+    const rows = startsGroup && r.programSet ? programSetRows(event, r.programSet) : [];
+    if (rows.length === 0) { out.push(c); return; }
+    const blank = !norm(r.task) && !r.linkedRole && !norm(r.fixedText);
+    rows.forEach((x, i) => {
+      if (i === 0 && blank) out.push({ ...c, row: { ...r, task: x.label, fixedText: x.value, linkedRole: "" } });
+      else {
+        if (i === 0) out.push(c);
+        out.push({ row: { id: `${r.id}-set-${x.id}`, phase: c.phase, task: x.label, fixedText: x.value, linkedRole: "" }, phase: c.phase, time: "", durationText: "" });
+      }
+    });
+  });
+  return out;
+}
 // rows shown under a ministry on the sheet / read-only list. With 2+ sets each set gets a heading line
 // ({ kind: "head", set, sameAs }), followed by its roles unless it reuses another set's lineup.
 function blockDisplayRows(block) {
@@ -3687,7 +3718,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       return <td key="notes" rowSpan={computed.length + 2} style={styles.sheetTd}></td>;
     };
     const renderPhaseRows = (phaseId) => {
-      const group = computed.filter((c) => c.phase === phaseId);
+      const group = expandProgramSets(openEvent, computed.filter((c) => c.phase === phaseId));
       const timeSpans = spanList(group.map((c, i) => i === 0 || !!c.time));
       const programSpans = spanList(group.map((c, i) => i === 0 || !!norm(c.row.program)));
       // rows with "merge volunteer with row above" share the cell of the row above (left, vertically centered)
