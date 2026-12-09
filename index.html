@@ -1996,7 +1996,7 @@ function programSetRows(event, setNo) {
   if (!block) return [];
   let k = n, guard = 0;
   while (k > 1 && songSameAs(block, k) && guard++ < 12) k = songSameAs(block, k);
-  return (block.roles || []).filter((r) => (k === 1 ? r.roleId : r.song === k)).map((r) => ({
+  return (block.roles || []).filter((r) => (k === 1 ? r.roleId : r.song === k) && !r.hideInPrint).map((r) => ({
     id: r.id, label: String(r.label || "").replace(/^\d+(?:st|nd|rd|th) Set – /, ""), value: eventVolunteer(event, blockRoleKey(block, r)),
   }));
 }
@@ -3081,6 +3081,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                                 <div key={r.id} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
                                   <div style={{ flex: "0 0 38%", fontSize: 12.5 }}>{plainName(r)}</div>
                                   <input value={eventVolunteer(ev, blockRoleKey(block, r))} onChange={(e) => setEventName(blockRoleKey(block, r), e.target.value)} placeholder="Name" style={{ ...dInput, flex: 1, width: "auto" }} />
+                                  <label title="Untick to leave this role out of the print sheet" style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, opacity: 0.85, cursor: "pointer" }}>
+                                    <input type="checkbox" checked={!r.hideInPrint} onChange={(e) => setMinistryRole(block, r.id, "hideInPrint", !e.target.checked)} />
+                                    Print
+                                  </label>
                                 </div>
                               ))}
                             </div>
@@ -3870,7 +3874,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         <col />
                       </colgroup>
                       <tbody>
-                        {blockDisplayRows(block).map((item) => item.kind === "head" ? (
+                        {blockDisplayRows(block).filter((item) => item.kind === "head" || !item.r.hideInPrint).map((item) => item.kind === "head" ? (
                           <tr key={`head-${item.set}`}>
                             <td colSpan={2} style={{ ...styles.sheetTd, fontWeight: 700 }}>{ordinalNum(item.set).toUpperCase()} SET{item.sameAs ? ` — SAME AS ${ordinalNum(item.sameAs).toUpperCase()} SET` : ""}</td>
                           </tr>
