@@ -306,7 +306,8 @@ const DEFAULT_TEAMS = [
   { id: "music", name: "Worship Team", flexible: false, roles: [
       { id: "worship-leader", name: "Worship Leader" },
       { id: "song-leader", name: "Song Leader" },
-      { id: "guitar", name: "Guitar" },
+      { id: "guitar", name: "Acoustic Guitar" },
+      { id: "bass-guitar", name: "Bass Guitar" },
       { id: "drums", name: "Drums" },
   ]},
   { id: "kids", name: "Kids Ministry", flexible: false, roles: [
@@ -493,6 +494,34 @@ function syncPrayerToEvents(cfg, dateISO, key, value) {
 }
 function thursdayLabel(date) {
   return `Thursday, ${MONTH_NAMES[date.getMonth()]} ${date.getDate()}`;
+}
+
+// One-time: Worship Team "Guitar" becomes "Acoustic Guitar" (same role id, so saved names and links stay) and a
+// "Bass Guitar" role is added right after it. Event ministry blocks that copied the old "Guitar" label are renamed too.
+// Skipped when a Bass role already exists (done by hand). Runs in memory on load, saved with the next normal save.
+function migrateGuitarSplit(cfg) {
+  if (cfg.migrations && cfg.migrations.guitarSplit) return cfg;
+  const mark = (c) => ({ ...c, migrations: { ...(c.migrations || {}), guitarSplit: true } });
+  const teams = cfg.teams || [];
+  const ti = teams.findIndex((t) => t.id === "music");
+  if (ti < 0) return mark(cfg);
+  const roles = teams[ti].roles || [];
+  const gi = roles.findIndex((r) => normKey(r.name) === "guitar");
+  if (gi < 0 || roles.some((r) => /bass/i.test(r.name || ""))) return mark(cfg);
+  const bassId = roles.some((r) => r.id === "bass-guitar") ? `bass-guitar-${Date.now().toString(36)}` : "bass-guitar";
+  const nextRoles = roles.slice();
+  nextRoles[gi] = { ...roles[gi], name: "Acoustic Guitar" };
+  nextRoles.splice(gi + 1, 0, { id: bassId, name: "Bass Guitar" });
+  const nextTeams = teams.map((t, i) => (i === ti ? { ...t, roles: nextRoles } : t));
+  const guitarId = roles[gi].id;
+  const fixLabel = (l) => (l === "Guitar" ? "Acoustic Guitar" : String(l || "").replace(/^(\d+(?:st|nd|rd|th) Set – )Guitar$/, "$1Acoustic Guitar"));
+  const events = (cfg.events || []).map((e) => ({
+    ...e,
+    ministries: (e.ministries || []).map((b) => (b.teamId !== "music" ? b : {
+      ...b, roles: (b.roles || []).map((r) => ((r.roleId === guitarId || r.baseRoleId === guitarId) ? { ...r, label: fixLabel(r.label) } : r)),
+    })),
+  }));
+  return mark({ ...cfg, teams: nextTeams, events: cfg.events ? events : cfg.events });
 }
 
 // One-time move of the "Online Prayer Lead" role out of Team JESUS Prayer into its own ministry.
@@ -1604,7 +1633,7 @@ function App() {
           ...t,
           roles: t.roles || [],
         }));
-        setConfig(migratePrayerMeetingTeam({ ...emptyConfig(), ...val, teams: safeTeams, printProgram: val.printProgram || defaultPrintProgram() }));
+        setConfig(migrateGuitarSplit(migratePrayerMeetingTeam({ ...emptyConfig(), ...val, teams: safeTeams, printProgram: val.printProgram || defaultPrintProgram() })));
         return;
       }
       if (migratedRef.current) return;
@@ -3027,7 +3056,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             const v = eventVolunteer(ev, blockRoleKey(b, r));
                             return (
                               <div key={r.id} style={{ fontSize: 12.5 }}>
-                                <span style={{ opacity: 0.7 }}>{r.label}: </span>{norm(v) ? <b style={{ fontWeight: 600 }}>{v}</b> : <span style={{ opacity: 0.5 }}>— open —</span>}
+                                <span style={{ opacity: 0.7 }}>{String(r.label || "").replace(/^\d+(?:st|nd|rd|th) Set – /, "")}: </span>{norm(v) ? <b style={{ fontWeight: 600 }}>{v}</b> : <span style={{ opacity: 0.5 }}>— open —</span>}
                               </div>
                             );
                           })}
@@ -3775,7 +3804,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                           </tr>
                         ) : (
                           <tr key={item.r.id}>
-                            <td style={styles.sheetTd}>{item.r.label}</td>
+                            <td style={styles.sheetTd}>{String(item.r.label || "").replace(/^\d+(?:st|nd|rd|th) Set – /, "")}</td>
                             <td style={styles.sheetTd}>{eventVolunteer(openEvent, blockRoleKey(block, item.r))}</td>
                           </tr>
                         ))}
