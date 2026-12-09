@@ -4831,6 +4831,7 @@ function CompactNavItem({ icon, label, active, onClick, dim, locked, small }) {
 
 function AssignView({ config, updateConfig, monthState, updateMonthState, week, setWeek, slot, team, year, month, locked, isMobile, userName, onPrevMonth, onNextMonth }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [tripleWarn, setTripleWarn] = useState(null); // { roleId, val, slot } waiting for "Assign anyway" when the name would serve all 3 services this week
   const [mode, setMode] = usePersistedState("assign-mode", "edit", (v) => v === "edit" || v === "print"); // "edit" | "print"
   const [showEvents, setShowEvents] = usePersistedState("assign-events", false, (v) => typeof v === "boolean"); // this ministry's view of the Events tab
   const [exporting, setExporting] = useState(null); // null | "image" | "pdf"
@@ -4975,6 +4976,38 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
   }, [exporting, shareOrDownloadBlob]);
 
   if (!team) return null;
+  // Warn before a name ends up in ALL services of the week (any role, any ministry). "Assign anyway" goes on with it.
+  const servicesFor = (roleId, value, slotArg) => {
+    const target = normKey(value);
+    if (!target) return null;
+    const role = team.roles.find((r) => r.id === roleId);
+    const selfKey = assignKey(week, slotArg, team.id, roleId);
+    const bySlot = {};
+    Object.entries(monthState.assignments || {}).forEach(([k, v]) => {
+      const [w, sl, tId, rId] = k.split("|");
+      if (k === selfKey || parseInt(w, 10) !== week || !SLOTS.includes(sl) || normKey(v) !== target) return;
+      const t = config.teams.find((x) => x.id === tId);
+      const r = t && t.roles.find((x) => x.id === rId);
+      (bySlot[sl] = bySlot[sl] || []).push(`${t ? t.name : tId} · ${r ? r.name : rId}`);
+    });
+    const label = `${team.name} · ${role ? role.name : roleId}`;
+    const mine = { [slotArg]: [label] };
+    // a first-service song role also fills the other services that are still empty / same as before
+    if (copiesFirstSlot(role) && slotArg === SLOTS[0]) {
+      const oldValue = norm(monthState.assignments[selfKey]);
+      SLOTS.slice(1).forEach((o) => { if (norm(monthState.assignments[assignKey(week, o, team.id, roleId)]) === oldValue) mine[o] = [label]; });
+    }
+    const all = SLOTS.filter((sl) => bySlot[sl] || mine[sl]);
+    if (all.length < SLOTS.length) return null;
+    return { others: SLOTS.filter((sl) => bySlot[sl] && !mine[sl]).map((sl) => ({ slot: sl, items: bySlot[sl] })), added: SLOTS.filter((sl) => mine[sl]) };
+  };
+  const requestName = (roleId, value, slotArg = slot) => {
+    if (!locked && !isThu && norm(value) && normKey(value) !== normKey(monthState.assignments[assignKey(week, slotArg, team.id, roleId)])) {
+      const info = servicesFor(roleId, value, slotArg);
+      if (info) { setTripleWarn({ roleId, val: value, slot: slotArg, ...info }); return; }
+    }
+    setName(roleId, value, slotArg);
+  };
   const setName = (roleId, value, slotArg = slot) => {
     if (locked) return;
     updateMonthState((prev) => {
@@ -5382,7 +5415,7 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
                         <div aria-hidden="true" style={{ height: 3, borderRadius: 3, background: isThu ? prayerColor(week) : slotColor(si), marginBottom: 5 }} />
                         <VolunteerNameInput
                           value={value}
-                          onChange={(val) => setName(role.id, val, s)}
+                          onChange={(val) => requestName(role.id, val, s)}
                           volunteers={roleVolunteers}
                           locked={locked}
                           placeholder={isThu ? "Volunteer name" : isMobile ? `+ ${shortSlot(s)}` : (songPlaceholder(role) || "Volunteer name")}
@@ -5458,7 +5491,50 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
         <ClearNamesModal teamName={team.name} onCancel={() => setConfirmOpen(false)} onConfirm={confirmClearAll}
           body={`This will remove all volunteer names and verses from this ministry tab for this week (${SLOTS.join(", ")}), and update the Master List.`} />
       )}
+      {tripleWarn && (
+        <ThreeServicesModal name={tripleWarn.val} dateLabel={weekDisplayLabel(week, monthState.weekLabels, year, month)} team={team}
+          role={team.roles.find((r) => r.id === tripleWarn.roleId)} others={tripleWarn.others} added={tripleWarn.added}
+          onCancel={() => setTripleWarn(null)}
+          onConfirm={() => { const w = tripleWarn; setTripleWarn(null); setName(w.roleId, w.val, w.slot); }} />
+      )}
     </div>
+  );
+}
+
+// Warning card shown when a volunteer would serve in all 3 services of the same Sunday.
+function ThreeServicesModal({ name, dateLabel, team, role, others, added, onCancel, onConfirm }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onCancel(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  const row = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 12px", borderRadius: 8, background: "var(--bF3EFE2)", fontSize: 13, fontFamily: "system-ui, sans-serif" };
+  const already = others.map((o) => o.slot);
+  return ReactDOM.createPortal(
+    <div className="no-print" style={styles.modalOverlay} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div role="alertdialog" aria-label="Already serving in 3 services" style={styles.modalCard}>
+        <div style={styles.modalIconRow}>
+          <div style={styles.modalIconBadge}>!</div>
+          <div>
+            <div style={styles.modalTitle}>Already serving in 3 services</div>
+            {dateLabel && <div style={{ fontSize: 12.5, fontFamily: "system-ui, sans-serif", opacity: 0.75 }}>{dateLabel}</div>}
+          </div>
+        </div>
+        <div style={styles.modalBody}>
+          <b>{name}</b> {already.length ? `is already scheduled in the ${already.join(" and ")} service${already.length > 1 ? "s" : ""}. ` : ""}
+          Adding them here means serving all {SLOTS.length} services in one day.
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 }}>
+          {others.map((o) => <div key={o.slot} style={row}><span>{o.slot}</span><span style={{ textAlign: "right" }}>{o.items.join(" · ")}</span></div>)}
+          <div style={{ ...row, border: "1px dashed var(--bA9782F)" }}><span>{added.join(", ")} · new</span><span style={{ textAlign: "right" }}>{team.name} · {role ? role.name : ""}</span></div>
+        </div>
+        <div style={styles.modalActions}>
+          <button onClick={onCancel} style={styles.modalCancelBtn}>Choose someone else</button>
+          <button onClick={onConfirm} style={styles.modalConfirmBtn}>Assign anyway</button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
