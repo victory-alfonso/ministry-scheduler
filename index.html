@@ -1883,6 +1883,46 @@ const splitRoleKey = (key) => {
 };
 const rowMinutes = (row) => (parseInt(row.duration, 10) > 0 ? parseInt(row.duration, 10) : 0);
 
+// ---- Worship Team songs: a ministry block can list N songs. Song 1 uses the team's normal roles; every other
+// song either has its own set of names per role ("Different lineup") or is "Same as Song X". Roles of songs
+// 2+ are stored as custom roles tagged { song, baseRoleId } so names, print and conflict checks keep working.
+const isWorshipTeam = (team) => !!team && (team.id === "music" || /worship/i.test(team.name || ""));
+const songSameAs = (block, k) => { const v = parseInt((block.songCfg || {})[`s${k}`], 10); return v >= 1 && v < k ? v : null; };
+function reconcileSongRoles(block, team) {
+  const n = Math.min(10, Math.max(1, parseInt(block.songs, 10) || 1));
+  const roles = block.roles || [];
+  const base = roles.filter((r) => r.roleId);
+  const custom = roles.filter((r) => !r.roleId && !r.song);
+  const old = roles.filter((r) => r.song);
+  const nameOf = (r) => { const tr = ((team && team.roles) || []).find((x) => x.id === r.roleId); return tr ? tr.name : r.label; };
+  const next = base.map((r) => ({ ...r, label: n > 1 ? `Song 1 – ${nameOf(r)}` : nameOf(r) }));
+  for (let k = 2; k <= n; k++) {
+    if (songSameAs(block, k)) continue;
+    base.forEach((b) => {
+      const label = `Song ${k} – ${nameOf(b)}`;
+      const found = old.find((o) => o.song === k && o.baseRoleId === b.roleId);
+      next.push(found ? { ...found, label } : { id: uid(), roleId: null, label, value: "", song: k, baseRoleId: b.roleId });
+    });
+  }
+  const cfg = {};
+  for (let k = 2; k <= n; k++) { const s = songSameAs(block, k); if (s) cfg[`s${k}`] = s; }
+  return { ...block, songs: n, songCfg: cfg, roles: [...next, ...custom] };
+}
+// rows shown under a ministry on the sheet / read-only list: roles, plus a "Same as Song X" line for songs that reuse a lineup
+function blockDisplayRows(block) {
+  const roles = block.roles || [];
+  const n = parseInt(block.songs, 10) || 0;
+  if (n < 2) return roles.map((r) => ({ kind: "role", r }));
+  const out = [];
+  for (let k = 1; k <= n; k++) {
+    const same = k > 1 ? songSameAs(block, k) : null;
+    if (same) out.push({ kind: "same", song: k, sameAs: same });
+    else roles.filter((r) => (k === 1 ? r.roleId : r.song === k)).forEach((r) => out.push({ kind: "role", r }));
+  }
+  roles.filter((r) => !r.roleId && !r.song).forEach((r) => out.push({ kind: "role", r }));
+  return out;
+}
+
 function clockToMinutes(time) {
   const [h, m] = (time || "").split(":").map((n) => parseInt(n, 10));
   return isNaN(h) || isNaN(m) ? null : h * 60 + m;
@@ -2947,8 +2987,20 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const removeMinistry = (blockId) => updateEvent(openId, (e) => ({ ...e, ministries: (e.ministries || []).filter((b) => b.id !== blockId) }));
   const toggleTeamRole = (block, teamRole) => updateMinistry(block.id, (b) => {
     const current = b.roles || [];
-    if (current.some((r) => r.roleId === teamRole.id)) return { ...b, roles: current.filter((r) => r.roleId !== teamRole.id) };
-    return { ...b, roles: [...current, { id: uid(), roleId: teamRole.id, label: teamRole.name, value: "" }] };
+    const withSongs = (nb) => (parseInt(nb.songs, 10) > 0 ? reconcileSongRoles(nb, teams.find((t) => t.id === nb.teamId)) : nb);
+    if (current.some((r) => r.roleId === teamRole.id)) return withSongs({ ...b, roles: current.filter((r) => r.roleId !== teamRole.id) });
+    return withSongs({ ...b, roles: [...current, { id: uid(), roleId: teamRole.id, label: teamRole.name, value: "" }] });
+  });
+  // Worship Team: how many songs, and whether a song reuses another song's lineup
+  const setSongCount = (block, n) => updateMinistry(block.id, (b) => {
+    const team = teams.find((t) => t.id === b.teamId);
+    if (!n) { const { songs, songCfg, ...rest } = b; return { ...rest, roles: (b.roles || []).filter((r) => !r.song).map((r) => { const tr = r.roleId && team && (team.roles || []).find((x) => x.id === r.roleId); return tr ? { ...r, label: tr.name } : r; }) }; }
+    return reconcileSongRoles({ ...b, songs: n }, team);
+  });
+  const setSongSameAs = (block, k, sameAs) => updateMinistry(block.id, (b) => {
+    const cfg = { ...(b.songCfg || {}) };
+    if (sameAs) cfg[`s${k}`] = sameAs; else delete cfg[`s${k}`];
+    return reconcileSongRoles({ ...b, songCfg: cfg }, teams.find((t) => t.id === b.teamId));
   });
   const setMinistryRole = (block, roleRowId, field, value) => updateMinistry(block.id, (b) => ({
     ...b, roles: (b.roles || []).map((r) => (r.id === roleRowId ? { ...r, [field]: value } : r)),
