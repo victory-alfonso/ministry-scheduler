@@ -4159,6 +4159,12 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
     const issues = [];
     const [selfTeamId, selfRoleId] = splitRoleKey(selfKey);
     const selfTag = roleTag(selfTeamId, selfRoleId);
+    // role id of the set-1 role: roles of sets 2+ are stored as custom roles ("c:<id>") that point back to it via baseRoleId
+    const baseRoleOf = (teamId, roleId) => {
+      const block = (ev.ministries || []).find((b) => b.teamId === teamId);
+      const custom = block && (block.roles || []).find((r) => `c:${r.id}` === roleId);
+      return custom && custom.song && custom.baseRoleId ? custom.baseRoleId : roleId;
+    };
     Object.entries(ev.assignments || {}).forEach(([key, val]) => {
       if (key === selfKey || normKey(val) !== target) return;
       const [tId, rId] = splitRoleKey(key);
@@ -4171,6 +4177,8 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
         roleName = custom ? custom.label : "";
       }
       if (!roleName) return;
+      // the same person on the same role in another set of the same ministry (e.g. 1st Set and 2nd Set Acoustic Guitar) is fine
+      if (tId === selfTeamId && baseRoleOf(selfTeamId, selfRoleId) === baseRoleOf(tId, rId)) return;
       const otherTag = roleTag(tId, rId);
       if ((config.compatibleGroups || []).some((g) => g.includes(selfTag) && g.includes(otherTag))) return;
       if (tId === selfTeamId) issues.push({ type: "duplicate", team: otherTeam, role: { name: roleName } });
