@@ -1988,11 +1988,13 @@ function setRoleKey(event, key, setNo) {
   const r = (block.roles || []).find((x) => x.song === k && x.baseRoleId === roleId);
   return r ? blockRoleKey(block, r) : key;
 }
-// The roles + names of one Worship Team set, in order (a set that reuses another set's lineup reads that set).
-function programSetRows(event, setNo) {
+// The roles + names of one set of a ministry, in order (a set that reuses another set's lineup reads that set).
+function programSetRows(event, setNo, teamId) {
   const n = parseInt(setNo, 10) || 0;
   if (n < 1) return [];
-  const block = ((event && event.ministries) || []).find((b) => (parseInt(b.songs, 10) || 0) >= n && isWorshipTeam({ id: b.teamId, name: b.title }));
+  const withSets = ((event && event.ministries) || []).filter((b) => (parseInt(b.songs, 10) || 0) >= n);
+  // programs saved before other ministries had sets have no team: they mean the Worship Team
+  const block = teamId ? withSets.find((b) => b.teamId === teamId) : (withSets.find((b) => isWorshipTeam({ id: b.teamId, name: b.title })) || withSets[0]);
   if (!block) return [];
   let k = n, guard = 0;
   while (k > 1 && songSameAs(block, k) && guard++ < 12) k = songSameAs(block, k);
@@ -2006,7 +2008,7 @@ function expandProgramSets(event, list) {
   list.forEach((c) => {
     const r = c.row;
     const startsGroup = norm(r.duration) || norm(r.startAt) || norm(r.program);
-    const rows = startsGroup && r.programSet ? programSetRows(event, r.programSet) : [];
+    const rows = startsGroup && r.programSet ? programSetRows(event, r.programSet, r.programSetTeam) : [];
     if (rows.length === 0) { out.push(c); return; }
     const blank = !norm(r.task) && !r.linkedRole && !norm(r.fixedText);
     rows.forEach((x, i) => {
@@ -2621,6 +2623,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       afterId: "",
       programSubRoles: first ? first.programSubRoles || [] : [],
       programSet: first ? first.programSet || 0 : 0,
+      programSetTeam: first ? first.programSetTeam || "" : "",
       tasks: group ? group.map((r) => ({ id: r.id, task: r.task || "", linkedRole: r.linkedRole || "", fixedText: r.fixedText || "", mergeVolAbove: !!r.mergeVolAbove })) : [blankTask()],
     });
   };
@@ -2655,6 +2658,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           program: i === 0 ? m.program : "", programNote: i === 0 ? m.programNote : "",
           programSubRoles: i === 0 ? m.programSubRoles : [],
           programSet: m.programSet || 0,
+          programSetTeam: m.programSet ? m.programSetTeam || "" : "",
         };
       });
       const rest = m.rowIds ? old.filter((r) => !m.rowIds.includes(r.id)) : old;
@@ -2732,15 +2736,19 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", fontWeight: 700 }} />
           </div>
           {(() => {
-            const wb = (openEvent.ministries || []).find((b) => (parseInt(b.songs, 10) || 0) >= 2 && isWorshipTeam((config.teams || []).find((t) => t.id === b.teamId)));
-            if (!wb) return null;
+            const withSets = (openEvent.ministries || []).filter((b) => (parseInt(b.songs, 10) || 0) >= 2);
+            if (withSets.length === 0) return null;
+            const curTeam = m.programSetTeam || (withSets.find((b) => isWorshipTeam({ id: b.teamId, name: b.title })) || withSets[0]).teamId;
             return (
               <div style={{ marginBottom: 14 }}>
-                <div style={lbl}>{wb.title || "Worship Team"} set for this program (names come from that set)</div>
-                <select value={m.programSet || 0} onChange={(ev) => setM("programSet", parseInt(ev.target.value, 10) || 0)}
+                <div style={lbl}>Ministry set for this program (names come from that set)</div>
+                <select value={m.programSet ? `${curTeam}|${m.programSet}` : ""}
+                  onChange={(ev) => { const [tid, k] = String(ev.target.value).split("|"); setProgramModal((cur) => ({ ...cur, programSet: parseInt(k, 10) || 0, programSetTeam: k ? tid : "" })); }}
                   style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box" }}>
-                  <option value={0}>No set (1st Set names)</option>
-                  {Array.from({ length: parseInt(wb.songs, 10) }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{ordinalNum(k)} Set</option>)}
+                  <option value="">No set</option>
+                  {withSets.map((b) => Array.from({ length: parseInt(b.songs, 10) }, (_, i) => i + 1).map((k) => (
+                    <option key={`${b.teamId}|${k}`} value={`${b.teamId}|${k}`}>{b.title} — {ordinalNum(k)} Set</option>
+                  )))}
                 </select>
               </div>
             );
@@ -3034,7 +3042,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             ))}
                           </div>
                         )}
-                        {isWorshipTeam(team) && (() => {
+                        {(() => {
                           const setCount = parseInt(block.songs, 10) || 0;
                           const draft = setsDraft[block.id] !== undefined ? setsDraft[block.id] : setCount;
                           return (
@@ -3055,11 +3063,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             </div>
                           );
                         })()}
-                        {isWorshipTeam(team) && (parseInt(block.songs, 10) || 0) >= 2 && Array.from({ length: parseInt(block.songs, 10) }, (_, i) => i + 1).map((k) => {
+                        {(parseInt(block.songs, 10) || 0) >= 2 && Array.from({ length: parseInt(block.songs, 10) }, (_, i) => i + 1).map((k) => {
                           const same = k > 1 ? songSameAs(block, k) : null;
                           const setRoles = (block.roles || []).filter((r) => (k === 1 ? r.roleId : r.song === k));
                           const plainName = (r) => {
-                            const tr = (team.roles || []).find((x) => x.id === (r.roleId || r.baseRoleId));
+                            const tr = ((team && team.roles) || []).find((x) => x.id === (r.roleId || r.baseRoleId));
                             return tr ? tr.name : r.label;
                           };
                           return (
@@ -3090,7 +3098,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             </div>
                           );
                         })}
-                        {blockDisplayRows(block).filter((item) => item.kind === "role" && !((parseInt(block.songs, 10) || 0) >= 2 && isWorshipTeam(team) && (item.r.roleId || item.r.song))).map((item) => {
+                        {blockDisplayRows(block).filter((item) => item.kind === "role" && !((parseInt(block.songs, 10) || 0) >= 2 && (item.r.roleId || item.r.song))).map((item) => {
                           const r = item.r;
                           const v = eventVolunteer(ev, blockRoleKey(block, r));
                           return (
