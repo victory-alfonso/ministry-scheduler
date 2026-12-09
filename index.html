@@ -4053,6 +4053,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
 function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack, onNameChange }) {
   // sel = the open popup: { key (series id or event id), date, year, month }
   const [sel, setSel] = useState(null);
+  const [collapsedSets, setCollapsedSets] = useState({}); // Worship Team sets folded shut in the roles window, keyed by set number
   const events = (config.events || []).slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
 
   // One card per event; events made from one repeat share a card (pick the date inside).
@@ -4368,7 +4369,10 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
               {roles.length === 0 && (
                 <div style={{ opacity: 0.85, fontSize: 13.5, padding: "10px 2px" }}>{team.name} has no roles in this event yet. Ask an admin to link one of its roles to a task, or add the ministry, under Events.</div>
               )}
-              {roles.map((role) => {
+              {(() => {
+                const stripSetPrefix = (l) => String(l || "").replace(/^\d+(?:st|nd|rd|th) Set – /, "");
+                const setOf = (r) => { const m = String(r.label || "").match(/^(\d+)(?:st|nd|rd|th) Set – /); return m ? parseInt(m[1], 10) : 0; };
+                const renderRole = (role, grouped) => {
                 const [, roleId] = splitRoleKey(role.key);
                 const teamRole = (team.roles || []).find((r) => r.id === roleId);
                 const roleVolunteers = ((teamRole && teamRole.volunteers) || []).slice().sort((a, b) => a.localeCompare(b));
@@ -4380,8 +4384,8 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
                 if (conflictIssues.length > 0) warnParts.push(`Also scheduled for ${conflictIssues.map((i) => `${i.team.name} — ${i.role.name}`).join(" & ")}`);
                 const warnText = warnParts.length ? warnParts.join(" | ") : null;
                 return (
-                  <div key={role.key} style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "11px 14px", marginBottom: 8 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13.5, color: "#FFFFFF", marginBottom: 6 }}>{role.label}</div>
+                  <div key={role.key} style={grouped ? { marginBottom: 9 } : { background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "11px 14px", marginBottom: 8 }}>
+                    <div style={grouped ? { fontWeight: 600, fontSize: 11.5, color: "rgba(255,255,255,0.78)", marginBottom: 4 } : { fontWeight: 700, fontSize: 13.5, color: "#FFFFFF", marginBottom: 6 }}>{grouped ? stripSetPrefix(role.label) : role.label}</div>
                     <VolunteerNameInput
                       value={eventVolunteer(event, role.key)}
                       onChange={(val) => setRoleValue(role.key, val)}
@@ -4402,7 +4406,60 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
                     )}
                   </div>
                 );
-              })}
+                };
+                if (!roles.some((r) => setOf(r) > 0)) return roles.map((r) => renderRole(r, false));
+                // Worship Team with sets: one folding card per set, roles grouped as Leadership / Musicians / Song List
+                const block = (event.ministries || []).find((b) => b.teamId === team.id) || {};
+                const setCount = Math.max(parseInt(block.songs, 10) || 0, ...roles.map(setOf));
+                const groupOf = (r) => { const n = stripSetPrefix(r.label); return /leader/i.test(n) ? "lead" : /song/i.test(n) ? "songs" : "music"; };
+                const GROUPS = [
+                  { id: "lead", title: "Leadership", icon: "👥", color: "#7C4DDB" },
+                  { id: "music", title: "Musicians", icon: "🎵", color: "#2E9E5B" },
+                  { id: "songs", title: "Song List", icon: "📝", color: "#D9962B" },
+                ];
+                const cards = [];
+                for (let k = 1; k <= setCount; k++) {
+                  const mine = roles.filter((r) => setOf(r) === k);
+                  const same = k > 1 ? songSameAs(block, k) : null;
+                  const setName = `${ordinalNum(k)} Set`;
+                  if (mine.length === 0) {
+                    if (same) cards.push(<div key={`set-${k}`} style={{ border: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.05)", borderRadius: 14, padding: "10px 14px", marginBottom: 12, fontSize: 13, color: "rgba(255,255,255,0.85)" }}><b style={{ color: "#FFFFFF" }}>{setName}</b> · same lineup as {ordinalNum(same)} Set</div>);
+                    continue;
+                  }
+                  const open = mine.filter((r) => !norm(eventVolunteer(event, r.key))).length;
+                  const folded = !!collapsedSets[k];
+                  cards.push(
+                    <div key={`set-${k}`} style={{ border: "1px solid rgba(255,255,255,0.16)", background: "rgba(255,255,255,0.07)", borderRadius: 14, marginBottom: 12 }}>
+                      <button type="button" onClick={() => setCollapsedSets((prev) => ({ ...prev, [k]: !prev[k] }))} aria-expanded={!folded}
+                        style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 14px", border: "none", background: "rgba(255,255,255,0.08)", borderRadius: folded ? 13 : "13px 13px 0 0", color: "#FFFFFF", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                        <span style={{ width: 26, height: 26, borderRadius: "50%", background: "#3B6FD4", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 13, flexShrink: 0 }}>{k}</span>
+                        <span style={{ fontWeight: 700, fontSize: 15 }}>{setName}</span>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, padding: "3px 9px", borderRadius: 999, background: open ? "rgba(229,164,48,0.25)" : "rgba(46,158,91,0.3)", color: open ? "#FFD58A" : "#8CEBB4" }}>{open ? `${open} open` : "✓ Complete"}</span>
+                        <span style={{ marginLeft: "auto", fontSize: 15, transform: folded ? "rotate(180deg)" : "none" }} aria-hidden="true">⌃</span>
+                      </button>
+                      {!folded && (
+                        <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "repeat(auto-fit, minmax(160px, 1fr))", gap: 14, padding: "12px 14px 6px" }}>
+                          {GROUPS.map((g) => {
+                            const list = mine.filter((r) => groupOf(r) === g.id);
+                            if (list.length === 0) return null;
+                            return (
+                              <div key={g.id} style={{ minWidth: 0 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 9 }}>
+                                  <span style={{ width: 28, height: 28, borderRadius: "50%", background: g.color, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 14, flexShrink: 0 }} aria-hidden="true">{g.icon}</span>
+                                  <span style={{ fontWeight: 700, fontSize: 13.5, color: "#FFFFFF" }}>{g.title}</span>
+                                </div>
+                                {list.map((r) => renderRole(r, true))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+                const noSet = roles.filter((r) => !setOf(r));
+                return <React.Fragment>{cards}{noSet.map((r) => renderRole(r, false))}</React.Fragment>;
+              })()}
             </div>
           </div>
         </div>
