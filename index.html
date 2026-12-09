@@ -1891,6 +1891,27 @@ function minutesToClock(total) {
   const t = ((total % 1440) + 1440) % 1440;
   return `${padTwo(Math.floor(t / 60))}:${padTwo(t % 60)}`;
 }
+// Print sheet only: turn "08:00 – 08:30" / "13:00" into standard time ("8:00 – 8:30 AM" / "1:00 PM").
+function eventTimeToStandard(text) {
+  const s = norm(text);
+  if (!s) return s;
+  const parts = s.split(/\s[–-]\s/);
+  const to12 = (t) => {
+    const mins = clockToMinutes(t);
+    return mins === null ? null : minutesToClock12(mins);
+  };
+  if (parts.length === 2) {
+    let a = to12(parts[0]);
+    const b = to12(parts[1]);
+    if (a === null || b === null) return s;
+    const ma = a.match(/\s(AM|PM)$/);
+    const mb = b.match(/\s(AM|PM)$/);
+    if (ma && mb && ma[1] === mb[1]) a = a.replace(/\s(AM|PM)$/, "");
+    return `${a} – ${b}`;
+  }
+  const single = to12(s);
+  return single === null ? s : single;
+}
 
 // A program = a row carrying Start at / Mins / Program name, plus the blank rows under it (its roles/tasks).
 function rawEventGroups(rows, phaseId) {
@@ -3508,7 +3529,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         <tr key={row.id}>
           {timeSpans[i] > 0 && (
             <td rowSpan={timeSpans[i]} style={styles.sheetTd}>
-              <div style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontSize: 10 }}>{time}</div>
+              <div style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontSize: 10 }}>{eventTimeToStandard(time)}</div>
               {norm(durationText) && <div style={{ marginTop: 2, color: "var(--t1F3864)", fontWeight: 700 }}>{durationText}</div>}
             </td>
           )}
