@@ -4981,6 +4981,7 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
     const target = normKey(value);
     if (!target) return null;
     const role = team.roles.find((r) => r.id === roleId);
+    if (songNumber(role) !== null) return null; // song titles are not volunteers
     const selfKey = assignKey(week, slotArg, team.id, roleId);
     const bySlot = {};
     Object.entries(monthState.assignments || {}).forEach(([k, v]) => {
@@ -4988,6 +4989,7 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
       if (k === selfKey || parseInt(w, 10) !== week || !SLOTS.includes(sl) || normKey(v) !== target) return;
       const t = config.teams.find((x) => x.id === tId);
       const r = t && t.roles.find((x) => x.id === rId);
+      if (songNumber(r) !== null) return;
       (bySlot[sl] = bySlot[sl] || []).push(`${t ? t.name : tId} · ${r ? r.name : rId}`);
     });
     const label = `${team.name} · ${role ? role.name : roleId}`;
