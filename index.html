@@ -1903,7 +1903,16 @@ function App() {
         {effectiveTab === "assign" && (
           <AssignView config={config} updateConfig={updateConfig} monthState={monthState} updateMonthState={updateMonthState} week={week} setWeek={setWeek} slot={slot} team={activeTeam}
             year={year} month={month} locked={!activeTeam || !allowedTeamIds.includes(activeTeam.id)} isMobile={isMobile} userName={userName}
-            onPrevMonth={() => shiftMonth(-1)} onNextMonth={() => shiftMonth(1)} />
+            onPrevMonth={() => shiftMonth(-1)} onNextMonth={() => shiftMonth(1)}
+            onOpenEventPrint={(eventId) => {
+              // jump to the Events tab with this event's print program already open (EventsView reads these on mount)
+              try {
+                sessionStorage.setItem("ministry-scheduler-nav-events-open", JSON.stringify(eventId));
+                sessionStorage.setItem("ministry-scheduler-nav-events-mode", JSON.stringify("print"));
+                sessionStorage.setItem("ministry-scheduler-nav-events-back", JSON.stringify("list"));
+              } catch (e) { /* ignore */ }
+              setTab("events");
+            }} />
         )}
         {effectiveTab === "info" && (
           <ServiceInfoView monthState={monthState} updateMonthState={updateMonthState} week={week} slot={slot}
@@ -4050,7 +4059,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
 
 // Ministry-side view of the Events: pick an event, fill in this ministry's roles for it.
 // Names are saved on the event (event.assignments), so the event sheet picks them up.
-function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack, onNameChange }) {
+function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack, onNameChange, onOpenPrint }) {
   // sel = the open popup: { key (series id or event id), date, year, month }
   const [sel, setSel] = useState(null);
   const [collapsedSets, setCollapsedSets] = useState({}); // Worship Team sets folded shut in the roles window, keyed by set number
@@ -4354,6 +4363,12 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
             <div style={{ fontSize: 12, opacity: 0.85, textAlign: "center" }}>
               {prog.total === 0 ? "No roles for this ministry yet" : prog.filled === prog.total ? "All roles are filled" : `${prog.total - prog.filled} still open`}
             </div>
+            {onOpenPrint && (
+              <button type="button" onClick={() => onOpenPrint(event.id)}
+                style={{ display: "block", width: "100%", marginTop: 16, padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.35)", background: "rgba(255,255,255,0.12)", color: "#FFFFFF", fontWeight: 700, fontSize: 13.5, fontFamily: "inherit", cursor: "pointer" }}>
+                🖨 Print program
+              </button>
+            )}
           </div>
 
           {/* right: this ministry's roles */}
@@ -4829,7 +4844,7 @@ function CompactNavItem({ icon, label, active, onClick, dim, locked, small }) {
   );
 }
 
-function AssignView({ config, updateConfig, monthState, updateMonthState, week, setWeek, slot, team, year, month, locked, isMobile, userName, onPrevMonth, onNextMonth }) {
+function AssignView({ config, updateConfig, monthState, updateMonthState, week, setWeek, slot, team, year, month, locked, isMobile, userName, onPrevMonth, onNextMonth, onOpenEventPrint }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [tripleWarn, setTripleWarn] = useState(null); // { roleId, val, slot } waiting for "Assign anyway" when the name would serve all 3 services this week
   const [mode, setMode] = usePersistedState("assign-mode", "edit", (v) => v === "edit" || v === "print"); // "edit" | "print"
@@ -5295,7 +5310,7 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
   };
 
   if (showEvents) {
-    return <TeamEventsAssign config={config} updateConfig={updateConfig} team={team} locked={locked} isMobile={isMobile} onNameChange={syncNameFromEvent} onBack={() => setShowEvents(false)} />;
+    return <TeamEventsAssign config={config} updateConfig={updateConfig} team={team} locked={locked} isMobile={isMobile} onNameChange={syncNameFromEvent} onBack={() => setShowEvents(false)} onOpenPrint={onOpenEventPrint} />;
   }
 
   return (
