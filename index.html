@@ -2855,13 +2855,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               <div key={grp.phase} style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--t6B6B6B)", borderBottom: "1px solid rgba(128,128,128,0.35)", paddingBottom: 4, marginBottom: 8 }}>{grp.label}</div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 8 }}>
-                  {grp.items.map((name) => {
+                  {[...checked.filter((n) => grp.items.includes(n)), ...grp.items.filter((n) => !checked.includes(n))].map((name) => {
                     const on = checked.includes(name);
                     const num = on ? checked.filter((n) => grp.items.includes(n)).indexOf(name) + 1 : 0;
                     const over = pickDrag && pickDrag.overName === name && pickDrag.name !== name;
                     return (
                       <div key={name} data-preset={on ? name : undefined}
-                        style={{ display: "flex", alignItems: "center", gap: 6, opacity: pickDrag && pickDrag.name === name ? 0.4 : 1, borderRadius: 10,
+                        style={{ display: "flex", alignItems: "center", gap: 6, gridColumn: on ? "1 / -1" : "auto", opacity: pickDrag && pickDrag.name === name ? 0.4 : 1, borderRadius: 10,
                           boxShadow: over ? (pickDrag.after ? "0 4px 0 0 #F2C265" : "0 -4px 0 0 #F2C265") : "none" }}>
                         <input type="checkbox" checked={on} onChange={() => toggleChecked(name)}
                           style={{ width: 18, height: 18, flex: "0 0 auto", cursor: "pointer", accentColor: "#A9782F" }} aria-label={`Select ${name}`} />
