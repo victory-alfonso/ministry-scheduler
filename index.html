@@ -2168,11 +2168,11 @@ function computeEventRows(event) {
     const fixedStart = clockToMinutes(row.startAt);
     if (fixedStart !== null) cursor = fixedStart;
     const mins = rowMinutes(row);
-    if (cursor === null) return { row, phase, time: "", durationText: "" };
-    if (!mins) return { row, phase, time: fixedStart !== null ? minutesToClock(cursor) : "", durationText: "" };
+    if (cursor === null) return { row, phase, time: "", durationText: "", start: "" };
+    if (!mins) return { row, phase, time: fixedStart !== null ? minutesToClock(cursor) : "", durationText: "", start: minutesToClock(cursor) };
     const from = cursor;
     cursor += mins;
-    return { row, phase, time: `${minutesToClock(from)} – ${minutesToClock(cursor)}`, durationText: mins === 60 ? "1 HR" : `${mins} MINS` };
+    return { row, phase, time: `${minutesToClock(from)} – ${minutesToClock(cursor)}`, durationText: mins === 60 ? "1 HR" : `${mins} MINS`, start: minutesToClock(from) };
   });
 }
 
@@ -2522,6 +2522,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
   const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
+  const [confirmDlg, setConfirmDlg] = useState(null); // in-app message box (replaces the browser's confirm/alert): { title, message, confirmLabel, cancelLabel, danger, hideCancel, onConfirm }
+  const askConfirm = (opts) => setConfirmDlg(opts);
   const [dragProg, setDragProg] = useState(null); // drag-to-reorder of programs: { phase, id, overId, after }
   const dragProgRef = useRef(null);
   const [pickDrag, setPickDrag] = useState(null); // drag-to-order inside the "+ Program" picker: { name, overName, after }
@@ -2592,7 +2594,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     } catch (err) {
       if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
       console.error(err);
-      alert("Couldn't save the image. Please try again.");
+      askConfirm({ title: "Couldn't save the image", message: "Please try again.", confirmLabel: "OK", hideCancel: true });
     }
     setExportingImage(false);
   };
@@ -2696,6 +2698,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       duration: first ? first.duration || "" : "",
       program: first ? first.program || "" : "",
       customName: !(first && norm(first.program)),
+      startUnlocked: false,
       programNote: first ? first.programNote || "" : "",
       afterId: "",
       programSubRoles: first ? first.programSubRoles || [] : [],
@@ -2810,8 +2813,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     document.addEventListener("pointercancel", end);
   };
   const removeGroup = (group) => {
-    if (!window.confirm("Remove this program and its roles/tasks?")) return;
-    updateEvent(openId, (e) => ({ ...e, rows: e.rows.filter((r) => !group.some((g) => g.id === r.id)) }));
+    askConfirm({ title: "Remove this program?", message: "It will be removed together with its roles/tasks.", confirmLabel: "Remove", danger: true,
+      onConfirm: () => updateEvent(openId, (e) => ({ ...e, rows: e.rows.filter((r) => !group.some((g) => g.id === r.id)) })) });
   };
   // Which preset programs are already in this event (first match per name, inside its own section), in display order.
   const presetState = (e) => {
@@ -2854,47 +2857,51 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       return { ...e, rows };
     });
   };
-  // returns false when the person backs out of removing programs
-  const commitPicker = (finalChecked) => {
+  // Apply the ticks, asking first when programs would be removed; then run `proceed`.
+  const withRemovalCheck = (finalChecked, proceed) => {
     const removed = presetState(openEvent).checked.filter((n) => !finalChecked.includes(n));
-    if (removed.length && !window.confirm(`Remove ${removed.join(", ")} and their roles/tasks?`)) return false;
-    applyPickerChanges(finalChecked);
-    return true;
+    const go = () => { applyPickerChanges(finalChecked); proceed(); };
+    if (!removed.length) { go(); return; }
+    askConfirm({ title: "Remove programs?", message: `This will remove ${removed.join(", ")} and their roles/tasks.`, confirmLabel: "Remove", danger: true, onConfirm: go });
   };
   const savePicker = () => {
     const list = (programPicker && programPicker.checked) || [];
     const removed = presetState(openEvent).checked.filter((n) => !list.includes(n));
-    const msg = "Save these changes?" + (removed.length ? `\n\nThis will remove ${removed.join(", ")} and their roles/tasks.` : "");
-    if (!window.confirm(msg)) return;
-    applyPickerChanges(list);
-    setProgramPicker(null);
+    askConfirm({
+      title: "Save these changes?",
+      message: removed.length ? `This will also remove ${removed.join(", ")} and their roles/tasks.` : "The programs you ticked will be added to this event.",
+      confirmLabel: "Save", danger: removed.length > 0,
+      onConfirm: () => { applyPickerChanges(list); setProgramPicker(null); },
+    });
   };
   const cancelPicker = () => {
-    if (!window.confirm("Close without saving? Your changes here will be discarded.")) return;
-    setProgramPicker(null);
+    askConfirm({ title: "Close without saving?", message: "Your changes here will be discarded.", confirmLabel: "Discard", cancelLabel: "Keep editing", danger: true, onConfirm: () => setProgramPicker(null) });
   };
   const openCheckedProgram = (name, phase) => {
     const list = (programPicker && programPicker.checked) || [];
     const existing = presetState(openEvent).map[name];
     if (existing) {
-      if (!commitPicker(list)) return;
-      setProgramPicker(null);
-      openProgramModal(phase, existing);
-      setProgramModal((cur) => (cur ? { ...cur, fromPicker: true } : cur));
+      withRemovalCheck(list, () => {
+        setProgramPicker(null);
+        openProgramModal(phase, existing);
+        setProgramModal((cur) => (cur ? { ...cur, fromPicker: true } : cur));
+      });
     } else {
-      if (!commitPicker(list.filter((n) => n !== name))) return;
-      setProgramPicker(null);
-      openProgramModal(phase, null);
-      setProgramModal((cur) => (cur ? { ...cur, program: name, customName: false, fromPicker: true } : cur));
+      withRemovalCheck(list.filter((n) => n !== name), () => {
+        setProgramPicker(null);
+        openProgramModal(phase, null);
+        setProgramModal((cur) => (cur ? { ...cur, program: name, customName: false, fromPicker: true } : cur));
+      });
     }
   };
   const openCustomProgram = () => {
     const list = (programPicker && programPicker.checked) || [];
     const phase = (programPicker && programPicker.phase) || "during";
-    if (!commitPicker(list)) return;
-    setProgramPicker(null);
-    openProgramModal(phase, null);
-    setProgramModal((cur) => (cur ? { ...cur, fromPicker: true } : cur));
+    withRemovalCheck(list, () => {
+      setProgramPicker(null);
+      openProgramModal(phase, null);
+      setProgramModal((cur) => (cur ? { ...cur, fromPicker: true } : cur));
+    });
   };
   // Cancel in the program form: go back to the "+ Program" card when it was opened from there
   const cancelProgramModal = () => {
@@ -2935,6 +2942,33 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     document.addEventListener("pointermove", move);
     document.addEventListener("pointerup", end);
     document.addEventListener("pointercancel", end);
+  };
+  const renderConfirmDlg = () => {
+    const d = confirmDlg;
+    const close = () => setConfirmDlg(null);
+    const BLUE = "#1B4FB8", NAVY = "#10285C", RED = "#A6402F";
+    const font = { fontFamily: "system-ui, sans-serif" };
+    return ReactDOM.createPortal(
+      <div className="no-print" style={{ ...styles.modalOverlay, zIndex: 2000010 }}>
+        <div role="alertdialog" aria-modal="true" style={{ ...styles.modalCard, maxWidth: 400, background: "#FFFFFF", padding: "22px 22px 18px" }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-start", marginBottom: 16 }}>
+            <div style={{ flex: "0 0 auto", width: 38, height: 38, borderRadius: "50%", background: d.danger ? "#FBE9E5" : "#E3ECFA", color: d.danger ? RED : BLUE, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, ...font }}>{d.danger ? "!" : "?"}</div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: NAVY, marginBottom: 5, ...font }}>{d.title}</div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.45, color: "#3C4660", whiteSpace: "pre-wrap", ...font }}>{d.message}</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            {!d.hideCancel && (
+              <button onClick={close} style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>{d.cancelLabel || "Cancel"}</button>
+            )}
+            <button autoFocus onClick={() => { close(); if (d.onConfirm) d.onConfirm(); }}
+              style={{ padding: "9px 20px", borderRadius: 9, border: "none", background: d.danger ? RED : BLUE, color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>{d.confirmLabel || "OK"}</button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
   };
   const renderProgramPicker = () => {
     const checked = programPicker.checked || [];
@@ -3021,6 +3055,20 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       document.body
     );
   };
+  // Start / end time this program gets right now (follows the end of the program before it unless a fixed time is set).
+  const programDraftTimes = (m) => {
+    if (!m || !openEvent) return { start: "", end: "" };
+    const rows = openEvent.rows || [];
+    const draftId = m.rowIds ? m.rowIds[0] : "__draft__";
+    const draftRows = m.rowIds
+      ? rows.map((r) => (r.id === draftId ? { ...r, phase: m.phase, duration: m.duration, startAt: m.startAt } : r))
+      : [...rows, { id: draftId, phase: m.phase, task: "", linkedRole: "", fixedText: "", duration: m.duration, startAt: m.startAt, program: "__draft__" }];
+    const hit = computeEventRows({ ...openEvent, rows: draftRows }).find((c) => c.row.id === draftId);
+    const start = hit ? hit.start || "" : "";
+    const sm = clockToMinutes(start);
+    const mins = parseInt(m.duration, 10) > 0 ? parseInt(m.duration, 10) : 0;
+    return { start, end: sm !== null && mins ? minutesToClock(sm + mins) : "" };
+  };
   const renderProgramModal = () => {
     const m = programModal;
     const setM = (field, value) => setProgramModal((cur) => ({ ...cur, [field]: value }));
@@ -3043,11 +3091,39 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <div style={styles.modalTitle}>{m.rowIds ? "Edit program" : "Add program"}</div>
           </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-            <div style={{ flex: "1 1 130px" }}>
-              <div style={lbl}>Start at (optional)</div>
-              <input type="time" value={m.startAt} onChange={(ev) => setM("startAt", ev.target.value)}
-                style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box" }} />
-            </div>
+            {(() => {
+              const times = programDraftTimes(m);
+              const fixed = !!norm(m.startAt);
+              const unlocked = !!m.startUnlocked;
+              const shown = fixed ? m.startAt : times.start;
+              const small = { fontSize: 11, color: "var(--t6B6B6B)", marginTop: 4, lineHeight: 1.35 };
+              const linkBtn = { background: "none", border: "none", padding: 0, marginRight: 10, cursor: "pointer", fontSize: 11.5, fontWeight: 700, color: "#1B4FB8", textDecoration: "underline", fontFamily: "system-ui, sans-serif" };
+              return (
+                <div style={{ flex: "1 1 150px" }}>
+                  <div style={lbl}>Start at</div>
+                  <input type="time" value={shown} disabled={!unlocked} onChange={(ev) => setM("startAt", ev.target.value)}
+                    style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", ...(unlocked ? null : { opacity: 0.75, cursor: "not-allowed", background: "rgba(128,128,128,0.12)" }) }} />
+                  <div style={small}>
+                    {unlocked ? "Set by hand. Later programs follow this time." : fixed ? "Fixed time." : "Automatic: follows the end of the program before it."}
+                    {times.end && <span> Ends {clockLabel(times.end)}.</span>}
+                  </div>
+                  <div style={{ marginTop: 3 }}>
+                    {!unlocked && (
+                      <button type="button" style={linkBtn}
+                        onClick={() => askConfirm({
+                          title: "Edit the start time?",
+                          message: "The start time follows the end of the previous program automatically. If you set it by hand, this program stays at that time even when the programs before it change.",
+                          confirmLabel: "Edit anyway", danger: true,
+                          onConfirm: () => setProgramModal((cur) => (cur ? { ...cur, startUnlocked: true, startAt: cur.startAt || times.start } : cur)),
+                        })}>Edit</button>
+                    )}
+                    {(unlocked || fixed) && (
+                      <button type="button" style={linkBtn} onClick={() => setProgramModal((cur) => (cur ? { ...cur, startAt: "", startUnlocked: false } : cur))}>Use automatic</button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
             <div style={{ flex: "0 0 84px" }}>
               <div style={lbl}>Mins</div>
               <input value={m.duration} onChange={(ev) => setM("duration", ev.target.value)} inputMode="numeric" placeholder="e.g. 18"
@@ -4052,21 +4128,29 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   };
   const updateUpcoming = (src) => {
     const later = laterInSeries(src);
-    if (later.length === 0) { window.alert("There are no later events in this series."); return; }
-    if (!window.confirm(`Copy this program flow, ministries and start time to ${later.length} upcoming event${later.length === 1 ? "" : "s"}? Names and verses already entered are kept.`)) return;
-    const ids = new Set(later.map((x) => x.id));
-    updateConfig((prev) => ({
-      ...prev,
-      events: (prev.events || []).map((e) => (ids.has(e.id)
-        ? { ...e, title: src.title, subtitle: src.subtitle, startTime: src.startTime, cover: src.cover, showHeadCount: src.showHeadCount, rows: cloneJson(src.rows || []), ministries: cloneJson(src.ministries || []) }
-        : e)),
-    }));
+    if (later.length === 0) { askConfirm({ title: "Nothing to update", message: "There are no later events in this series.", confirmLabel: "OK", hideCancel: true }); return; }
+    askConfirm({
+      title: "Update upcoming events?",
+      message: `Copy this program flow, ministries and start time to ${later.length} upcoming event${later.length === 1 ? "" : "s"}? Names and verses already entered are kept.`,
+      confirmLabel: "Update",
+      onConfirm: () => {
+        const ids = new Set(later.map((x) => x.id));
+        updateConfig((prev) => ({
+          ...prev,
+          events: (prev.events || []).map((e) => (ids.has(e.id)
+            ? { ...e, title: src.title, subtitle: src.subtitle, startTime: src.startTime, cover: src.cover, showHeadCount: src.showHeadCount, rows: cloneJson(src.rows || []), ministries: cloneJson(src.ministries || []) }
+            : e)),
+        }));
+      },
+    });
   };
   const deleteEvent = (event) => {
-    if (!window.confirm(`Delete "${event.title || "Untitled event"}"?`)) return;
-    updateConfig((prev) => ({ ...prev, events: (prev.events || []).filter((e) => e.id !== event.id) }));
-    setOpenId(null);
-    setMode("list");
+    askConfirm({ title: "Delete this event?", message: `“${event.title || "Untitled event"}” will be deleted.`, confirmLabel: "Delete", danger: true,
+      onConfirm: () => {
+        updateConfig((prev) => ({ ...prev, events: (prev.events || []).filter((e) => e.id !== event.id) }));
+        setOpenId(null);
+        setMode("list");
+      } });
   };
 
   const labelStyle = { fontSize: 12, fontWeight: 700, color: "var(--t6B6B6B)", marginBottom: 3 };
@@ -4348,6 +4432,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       {mode === "detail" && openEvent && renderEventDetail()}
       {programPicker && renderProgramPicker()}
       {programModal && renderProgramModal()}
+      {confirmDlg && renderConfirmDlg()}
       {repeatConfirm && mode === "detail" && openEvent && renderRepeatConfirm()}
       {seriesCal && renderSeriesCalendar()}
     </div>
