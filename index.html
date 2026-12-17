@@ -2695,6 +2695,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       startAt: first ? first.startAt || "" : "",
       duration: first ? first.duration || "" : "",
       program: first ? first.program || "" : "",
+      customName: !(first && norm(first.program)),
       programNote: first ? first.programNote || "" : "",
       afterId: "",
       programSubRoles: first ? first.programSubRoles || [] : [],
@@ -2884,7 +2885,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       if (!commitPicker(list.filter((n) => n !== name))) return;
       setProgramPicker(null);
       openProgramModal(phase, null);
-      setProgramModal((cur) => (cur ? { ...cur, program: name, fromPicker: true } : cur));
+      setProgramModal((cur) => (cur ? { ...cur, program: name, customName: false, fromPicker: true } : cur));
     }
   };
   const openCustomProgram = () => {
@@ -3070,11 +3071,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               </div>
             );
           })()}
-          <div style={{ marginBottom: 14 }}>
-            <div style={lbl}>Program</div>
-            <input value={m.program} onChange={(ev) => setM("program", ev.target.value)} placeholder="e.g. PRAISE AND WORSHIP" autoFocus
-              style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", fontWeight: 700 }} />
-          </div>
+          {m.customName && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={lbl}>Program</div>
+              <input value={m.program} onChange={(ev) => setM("program", ev.target.value)} placeholder="Program name" autoFocus
+                style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", fontWeight: 700 }} />
+            </div>
+          )}
           {(() => {
             const withSets = (openEvent.ministries || []).filter((b) => (parseInt(b.songs, 10) || 0) >= 2);
             if (withSets.length === 0) return null;
@@ -3093,20 +3096,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               </div>
             );
           })()}
-          {norm(m.startAt) ? (
-            <div style={{ fontSize: 11.5, color: "var(--t6B6B6B)", marginBottom: 14 }}>Awtomatikong ilalagay sa tamang pwesto ayon sa Start at.</div>
-          ) : (
-            <div style={{ marginBottom: 14 }}>
-              <div style={lbl}>Ilagay pagkatapos ng (walang Start at = susunod sa program na ito)</div>
-              <select value={m.afterId} onChange={(ev) => setM("afterId", ev.target.value)}
-                style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box" }}>
-                <option value="">{m.rowIds ? "Keep current position" : "At the end"}</option>
-                {eventGroups(openEvent, m.phase).filter((g) => !m.rowIds || g[0].id !== m.rowIds[0]).map((g) => (
-                  <option key={g[0].id} value={g[0].id}>{norm(g[0].program) || norm(g[0].task) || "Untitled program"}</option>
-                ))}
-              </select>
-            </div>
-          )}
           <div style={lbl}>Role / Task (linked to a ministry role)</div>
           {m.tasks.map((t) => (
             <div key={t.id} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
@@ -3126,10 +3115,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                   style={{ ...styles.roleEditInput, flex: "1 1 100%" }} />
               )}
               <button onClick={() => removeTask(t.id)} style={{ ...styles.smallBtn, background: "var(--bA6402F)" }} aria-label="Remove role/task">✕</button>
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, flex: "1 1 100%" }}>
-                <input type="checkbox" checked={!!t.mergeVolAbove} onChange={() => setTask(t.id, "mergeVolAbove", !t.mergeVolAbove)} />
-                Merge the volunteer cell with the row above (only if same name)
-              </label>
             </div>
           ))}
           <button onClick={addTask} style={{ ...styles.smallBtn, background: "var(--b2F4858)", marginBottom: 14 }}>+ Role / Task</button>
