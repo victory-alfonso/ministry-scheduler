@@ -2733,6 +2733,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   };
   const renderProgramPicker = () => {
     const phase = programPicker.phase || "during";
+    const checked = programPicker.checked || [];
+    const toggleChecked = (name) => setProgramPicker((cur) => cur ? { ...cur, checked: (cur.checked || []).includes(name) ? (cur.checked || []).filter((n) => n !== name) : [...(cur.checked || []), name] } : cur);
     const used = new Set(eventGroups(openEvent, phase).map((g) => norm(g[0].program).toUpperCase()));
     return ReactDOM.createPortal(
       <div className="no-print" style={styles.modalOverlay} onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setProgramPicker(null); }}>
@@ -2741,15 +2743,30 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
             <div style={styles.modalTitle}>Choose a program</div>
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--t6B6B6B)", marginBottom: 12 }}>Tap one to add it. You can still set the time, minutes and roles next.</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 8, marginBottom: 12 }}>
-            {PROGRAM_PRESETS.map((name) => (
-              <button key={name} onClick={() => pickProgramPreset(name)}
-                style={{ padding: "11px 12px", borderRadius: 10, border: "1px solid var(--bA9782F)", background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "left", fontFamily: "system-ui, sans-serif", position: "relative" }}>
-                {name}
-                {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, opacity: 0.65, marginTop: 2 }}>already added</span>}
-              </button>
-            ))}
+          <div style={{ fontSize: 12.5, color: "var(--t6B6B6B)", marginBottom: 12 }}>Tick a program first. Once ticked, it becomes a button you can tap to open and set it up.</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 8, marginBottom: 12 }}>
+            {PROGRAM_PRESETS.map((name) => {
+              const on = checked.includes(name);
+              return (
+                <div key={name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <input type="checkbox" checked={on} onChange={() => toggleChecked(name)}
+                    style={{ width: 18, height: 18, flex: "0 0 auto", cursor: "pointer", accentColor: "#A9782F" }} aria-label={`Select ${name}`} />
+                  {on ? (
+                    <button onClick={() => pickProgramPreset(name)}
+                      style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bA9782F)", background: "var(--bA9782F)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "left", fontFamily: "system-ui, sans-serif" }}>
+                      {name}
+                      {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, opacity: 0.85, marginTop: 2 }}>already added</span>}
+                    </button>
+                  ) : (
+                    <div onClick={() => toggleChecked(name)}
+                      style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "1px dashed rgba(128,128,128,0.45)", opacity: 0.55, cursor: "pointer", fontSize: 13, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>
+                      {name}
+                      {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>already added</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
             <button onClick={() => pickProgramPreset("")} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>＋ Custom program</button>
@@ -3031,7 +3048,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 Programs ({prog.programs}) · {ev.title || "Untitled event"}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                {canEdit && <button onClick={() => setProgramPicker({ phase: "during" })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
+                {canEdit && <button onClick={() => setProgramPicker({ phase: "during", checked: [] })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
                 <button onClick={() => setMode("list")} aria-label="Close"
                   style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", fontSize: 17, cursor: "pointer", flexShrink: 0 }}>×</button>
               </div>
