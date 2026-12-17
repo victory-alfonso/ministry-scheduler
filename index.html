@@ -2498,6 +2498,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
   const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
+  const [dragProg, setDragProg] = useState(null); // drag-to-reorder of programs: { phase, id, overId, after }
+  const dragProgRef = useRef(null);
   useEffect(() => {
     if (!programPicker) return;
     const onKey = (e) => { if (e.key === "Escape") setProgramPicker(null); };
@@ -2723,6 +2725,62 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       return { ...e, rows: [...rest.slice(0, insertAt), ...built, ...rest.slice(insertAt)] };
     });
     setProgramModal(null);
+  };
+  // Drag a program to a new spot: the order of the programs is the order (and so the times) on the sheet.
+  // The moved program drops its fixed "Start at" so its time follows its new place; if another program's fixed
+  // time would still force a different order, the fixed times of that section are cleared too.
+  const reorderPrograms = (phaseId, id, overId, after) => {
+    if (!id || !overId || id === overId) return;
+    updateEvent(openId, (e) => {
+      const groups = eventGroups(e, phaseId);
+      const from = groups.findIndex((g) => g[0].id === id);
+      if (from < 0) return e;
+      const order = groups.slice();
+      const [moved] = order.splice(from, 1);
+      const to = order.findIndex((g) => g[0].id === overId);
+      if (to < 0) return e;
+      const canClear = (g) => !!(norm(g[0].duration) || norm(g[0].program));
+      const clearStart = (g) => (canClear(g) ? g.map((r, i) => (i === 0 ? { ...r, startAt: "" } : r)) : g);
+      order.splice(after ? to + 1 : to, 0, clearStart(moved));
+      const rebuild = (list) => {
+        const flat = list.flat();
+        let k = 0;
+        return (e.rows || []).map((r) => (phaseOf(r) === phaseId ? flat[k++] : r));
+      };
+      let next = { ...e, rows: rebuild(order) };
+      const want = order.map((g) => g[0].id).join("|");
+      if (eventGroups(next, phaseId).map((g) => g[0].id).join("|") !== want) {
+        next = { ...e, rows: rebuild(order.map(clearStart)) };
+      }
+      return next;
+    });
+  };
+  const startProgDrag = (ev, phaseId, group) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const id = group[0].id;
+    dragProgRef.current = { phase: phaseId, id, overId: null, after: false };
+    setDragProg(dragProgRef.current);
+    const move = (e2) => {
+      const el = document.elementFromPoint(e2.clientX, e2.clientY);
+      const card = el && el.closest ? el.closest("[data-progcard]") : null;
+      if (!card || card.getAttribute("data-phase") !== phaseId) return;
+      const r = card.getBoundingClientRect();
+      dragProgRef.current = { phase: phaseId, id, overId: card.getAttribute("data-progcard"), after: e2.clientY > r.top + r.height / 2 };
+      setDragProg(dragProgRef.current);
+    };
+    const end = (e2) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", end);
+      const d = dragProgRef.current;
+      dragProgRef.current = null;
+      setDragProg(null);
+      if (e2 && e2.type === "pointerup" && d) reorderPrograms(d.phase, d.id, d.overId, d.after);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
   };
   const removeGroup = (group) => {
     if (!window.confirm("Remove this program and its roles/tasks?")) return;
@@ -3066,7 +3124,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
             <div style={{ flex: 1, minHeight: 0, overflowY: narrow ? "visible" : "auto", padding: "0 18px 18px" }}>
               {phaseBlocks.length === 0 && <div style={{ opacity: 0.8, fontSize: 13.5, padding: "10px 2px" }}>No programs yet.{canEdit ? " Tap + Program to add one." : ""}</div>}
-              {canEdit && phaseBlocks.length > 0 && <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 2px" }}>Tap a program to edit it.</div>}
+              {canEdit && phaseBlocks.length > 0 && <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 2px" }}>Tap a program to edit it. Drag ⠿ to change the order.</div>}
               {phaseBlocks.map(({ phase, groups }) => (
                 <div key={phase.id}>
                   <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.7, textTransform: "uppercase", color: "rgba(255,255,255,0.6)", margin: "10px 2px 6px" }}>{phase.label}</div>
@@ -3088,9 +3146,16 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                     const subLines = (first.programSubRoles || []).map((k) => ({ k, label: (linkedLabel(k) || {}).role || "", value: eventVolunteer(ev, setRoleKey(ev, k, first.programSet)) }));
                     const title = norm(first.program) || norm(first.task) || "Untitled program";
                     return (
-                      <div key={first.id} onClick={() => { if (canEdit) openProgramModal(phase.id, group); }}
-                        style={{ ...cardBox, cursor: canEdit ? "pointer" : "default" }}>
+                      <div key={first.id} data-progcard={first.id} data-phase={phase.id} onClick={() => { if (canEdit) openProgramModal(phase.id, group); }}
+                        style={{ ...cardBox, cursor: canEdit ? "pointer" : "default",
+                          ...(dragProg && dragProg.id === first.id ? { opacity: 0.45 } : null),
+                          ...(dragProg && dragProg.phase === phase.id && dragProg.overId === first.id && dragProg.id !== first.id ? { boxShadow: dragProg.after ? "0 4px 0 0 #F2C265" : "0 -4px 0 0 #F2C265" } : null) }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {canEdit && (
+                            <span role="button" aria-label="Drag to reorder" title="Drag to reorder"
+                              onPointerDown={(e) => startProgDrag(e, phase.id, group)} onClick={(e) => e.stopPropagation()}
+                              style={{ cursor: "grab", touchAction: "none", userSelect: "none", fontSize: 18, lineHeight: 1, padding: "6px 4px", opacity: 0.75, flexShrink: 0 }}>⠿</span>
+                          )}
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontWeight: 700, fontSize: 14, color: "#FFFFFF" }}>{title}</div>
                             <div style={{ fontSize: 11.5, opacity: 0.8 }}>{[time, rowMinutes(first) ? `${rowMinutes(first)} mins` : ""].filter(Boolean).join(" · ") || "—"}</div>
