@@ -1969,7 +1969,10 @@ const EVENT_PHASES = [
 ];
 const phaseOf = (row) => row.phase || "during";
 // Quick-pick list shown when "+ Program" is pressed on an event
-const PROGRAM_PRESETS = ["CALL TIME", "HUDDLE", "PRE-SERVICE PREPARATION", "CALL TO WORSHIP", "PRAISE AND WORSHIP", "TRANSITION", "3-2-1", "ANNOUNCEMENT", "GIVING", "WORD", "MINISTRY TIME", "CELEBRATION SONG", "COMMUNION", "BENEDICTION"];
+const PROGRAM_PRESET_GROUPS = [
+  { phase: "before", label: "Before service", items: ["CALL TIME", "HUDDLE", "PRE-SERVICE PREPARATION"] },
+  { phase: "during", label: "During service", items: ["CALL TO WORSHIP", "PRAISE AND WORSHIP", "TRANSITION", "3-2-1", "ANNOUNCEMENT", "GIVING", "WORD", "MINISTRY TIME", "CELEBRATION SONG", "COMMUNION", "BENEDICTION"] },
+];
 
 // Names for an event live in event.assignments, keyed by "teamId|roleId" (same idea as the Sunday assignKey).
 // Task rows link to a role, ministry blocks list roles, and both read the same key.
@@ -2725,8 +2728,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     if (!window.confirm("Remove this program and its roles/tasks?")) return;
     updateEvent(openId, (e) => ({ ...e, rows: e.rows.filter((r) => !group.some((g) => g.id === r.id)) }));
   };
-  const pickProgramPreset = (name) => {
-    const phase = (programPicker && programPicker.phase) || "during";
+  const pickProgramPreset = (name, phaseArg) => {
+    const phase = phaseArg || (programPicker && programPicker.phase) || "during";
     setProgramPicker(null);
     openProgramModal(phase, null);
     if (name) setProgramModal((cur) => (cur ? { ...cur, program: name } : cur));
@@ -2735,7 +2738,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const phase = programPicker.phase || "during";
     const checked = programPicker.checked || [];
     const toggleChecked = (name) => setProgramPicker((cur) => cur ? { ...cur, checked: (cur.checked || []).includes(name) ? (cur.checked || []).filter((n) => n !== name) : [...(cur.checked || []), name] } : cur);
-    const used = new Set(eventGroups(openEvent, phase).map((g) => norm(g[0].program).toUpperCase()));
+    const usedBy = (ph) => new Set(eventGroups(openEvent, ph).map((g) => norm(g[0].program).toUpperCase()));
     return ReactDOM.createPortal(
       <div className="no-print" style={styles.modalOverlay} onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setProgramPicker(null); }}>
         <div style={{ ...styles.modalCard, maxWidth: 520, maxHeight: "90vh", overflowY: "auto" }}>
@@ -2744,30 +2747,38 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <div style={styles.modalTitle}>Choose a program</div>
           </div>
           <div style={{ fontSize: 12.5, color: "var(--t6B6B6B)", marginBottom: 12 }}>Tick a program first. Once ticked, it becomes a button you can tap to open and set it up.</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 8, marginBottom: 12 }}>
-            {PROGRAM_PRESETS.map((name) => {
-              const on = checked.includes(name);
-              return (
-                <div key={name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <input type="checkbox" checked={on} onChange={() => toggleChecked(name)}
-                    style={{ width: 18, height: 18, flex: "0 0 auto", cursor: "pointer", accentColor: "#A9782F" }} aria-label={`Select ${name}`} />
-                  {on ? (
-                    <button onClick={() => pickProgramPreset(name)}
-                      style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bA9782F)", background: "var(--bA9782F)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "left", fontFamily: "system-ui, sans-serif" }}>
-                      {name}
-                      {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, opacity: 0.85, marginTop: 2 }}>already added</span>}
-                    </button>
-                  ) : (
-                    <div onClick={() => toggleChecked(name)}
-                      style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "1px dashed rgba(128,128,128,0.45)", opacity: 0.55, cursor: "pointer", fontSize: 13, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>
-                      {name}
-                      {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>already added</span>}
-                    </div>
-                  )}
+          {PROGRAM_PRESET_GROUPS.map((grp) => {
+            const used = usedBy(grp.phase);
+            return (
+              <div key={grp.phase} style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--t6B6B6B)", borderBottom: "1px solid rgba(128,128,128,0.35)", paddingBottom: 4, marginBottom: 8 }}>{grp.label}</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 8 }}>
+                  {grp.items.map((name) => {
+                    const on = checked.includes(name);
+                    return (
+                      <div key={name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <input type="checkbox" checked={on} onChange={() => toggleChecked(name)}
+                          style={{ width: 18, height: 18, flex: "0 0 auto", cursor: "pointer", accentColor: "#A9782F" }} aria-label={`Select ${name}`} />
+                        {on ? (
+                          <button onClick={() => pickProgramPreset(name, grp.phase)}
+                            style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bA9782F)", background: "var(--bA9782F)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "left", fontFamily: "system-ui, sans-serif" }}>
+                            {name}
+                            {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, opacity: 0.85, marginTop: 2 }}>already added</span>}
+                          </button>
+                        ) : (
+                          <div onClick={() => toggleChecked(name)}
+                            style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "1px dashed rgba(128,128,128,0.45)", opacity: 0.55, cursor: "pointer", fontSize: 13, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>
+                            {name}
+                            {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>already added</span>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
           <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
             <button onClick={() => pickProgramPreset("")} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>＋ Custom program</button>
             <button onClick={() => setProgramPicker(null)} style={{ ...styles.smallBtn, background: "#6B6B6B" }}>Cancel</button>
