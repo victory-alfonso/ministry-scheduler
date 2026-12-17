@@ -2755,6 +2755,14 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       return { ...e, rows: [...rest.slice(0, insertAt), ...built, ...rest.slice(insertAt)] };
     });
     setProgramModal(null);
+    if (m.fromPicker) {
+      // opened from the "+ Program" card: go back to it, with this program ticked
+      const nm = norm(m.program).toUpperCase();
+      const checked = presetState(openEvent).checked.slice();
+      const grp = PROGRAM_PRESET_GROUPS.find((g) => g.phase === m.phase);
+      if (grp && grp.items.includes(nm) && !checked.includes(nm)) checked.push(nm);
+      setProgramPicker({ phase: "during", checked });
+    }
   };
   // Drag a program to a new spot: the order of the programs is the order (and so the times) on the sheet.
   // The moved program drops its fixed "Start at" so its time follows its new place; if another program's fixed
@@ -3088,7 +3096,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         <div style={{ ...styles.modalCard, maxWidth: 580, maxHeight: "90vh", overflowY: "auto" }}>
           <div style={styles.modalIconRow}>
             <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
-            <div style={styles.modalTitle}>{m.rowIds ? "Edit program" : "Add program"}</div>
+            <div style={styles.modalTitle}>{norm(m.program) ? `Edit ${norm(m.program)}` : (m.rowIds ? "Edit program" : "Add program")}</div>
           </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
             {(() => {
