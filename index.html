@@ -2504,7 +2504,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const pickDragRef = useRef(null);
   useEffect(() => {
     if (!programPicker) return;
-    const onKey = (e) => { if (e.key === "Escape") setProgramPicker(null); };
+    const onKey = (e) => { if (e.key === "Escape") e.stopPropagation(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [programPicker]);
@@ -2788,19 +2788,86 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     if (!window.confirm("Remove this program and its roles/tasks?")) return;
     updateEvent(openId, (e) => ({ ...e, rows: e.rows.filter((r) => !group.some((g) => g.id === r.id)) }));
   };
-  const pickProgramPreset = (name, phaseArg) => {
-    const phase = phaseArg || (programPicker && programPicker.phase) || "during";
+  // Which preset programs are already in this event (first match per name, inside its own section), in display order.
+  const presetState = (e) => {
+    const map = {}, checked = [];
+    PROGRAM_PRESET_GROUPS.forEach((grp) => {
+      eventGroups(e, grp.phase).forEach((g) => {
+        const nm = norm(g[0].program).toUpperCase();
+        if (grp.items.includes(nm) && !map[nm]) { map[nm] = g; checked.push(nm); }
+      });
+    });
+    return { map, checked };
+  };
+  // Apply the picker's ticks to the event: ticked = present (in the picker's order), unticked = removed.
+  const applyPickerChanges = (finalChecked) => {
+    updateEvent(openId, (e) => {
+      let rows = e.rows || [];
+      PROGRAM_PRESET_GROUPS.forEach((grp) => {
+        const phase = grp.phase;
+        const { map } = presetState({ rows });
+        const want = finalChecked.filter((n) => grp.items.includes(n));
+        const groups = eventGroups({ rows }, phase);
+        const managedIds = new Set(grp.items.filter((n) => map[n]).map((n) => map[n][0].id));
+        const current = groups.filter((g) => managedIds.has(g[0].id)).map((g) => norm(g[0].program).toUpperCase());
+        if (want.join("|") === current.join("|")) return; // nothing changed here
+        const wantGroups = want.map((n) => map[n] || [{ id: uid(), phase, task: "", linkedRole: "", fixedText: "", duration: "", startAt: "", program: n, programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "" }]);
+        const firstManaged = groups.findIndex((g) => managedIds.has(g[0].id));
+        const others = (list) => list.filter((g) => !managedIds.has(g[0].id));
+        const before = firstManaged < 0 ? others(groups) : others(groups.slice(0, firstManaged));
+        const after = firstManaged < 0 ? [] : others(groups.slice(firstManaged));
+        const order = [...before, ...wantGroups, ...after];
+        const rebuild = (list) => [...rows.filter((r) => phaseOf(r) !== phase), ...list.flat()];
+        let next = rebuild(order);
+        const wantIds = order.map((g) => g[0].id).join("|");
+        if (eventGroups({ rows: next }, phase).map((g) => g[0].id).join("|") !== wantIds) {
+          // a fixed "Start at" would force a different order: let the order decide the times instead
+          next = rebuild(order.map((g) => (norm(g[0].duration) || norm(g[0].program) ? g.map((r, i) => (i === 0 ? { ...r, startAt: "" } : r)) : g)));
+        }
+        rows = next;
+      });
+      return { ...e, rows };
+    });
+  };
+  // returns false when the person backs out of removing programs
+  const commitPicker = (finalChecked) => {
+    const removed = presetState(openEvent).checked.filter((n) => !finalChecked.includes(n));
+    if (removed.length && !window.confirm(`Remove ${removed.join(", ")} and their roles/tasks?`)) return false;
+    applyPickerChanges(finalChecked);
+    return true;
+  };
+  const savePicker = () => {
+    const list = (programPicker && programPicker.checked) || [];
+    const removed = presetState(openEvent).checked.filter((n) => !list.includes(n));
+    const msg = "Save these changes?" + (removed.length ? `\n\nThis will remove ${removed.join(", ")} and their roles/tasks.` : "");
+    if (!window.confirm(msg)) return;
+    applyPickerChanges(list);
+    setProgramPicker(null);
+  };
+  const cancelPicker = () => {
+    if (!window.confirm("Close without saving? Your changes here will be discarded.")) return;
+    setProgramPicker(null);
+  };
+  const openCheckedProgram = (name, phase) => {
+    const list = (programPicker && programPicker.checked) || [];
+    const existing = presetState(openEvent).map[name];
+    if (existing) {
+      if (!commitPicker(list)) return;
+      setProgramPicker(null);
+      openProgramModal(phase, existing);
+    } else {
+      if (!commitPicker(list.filter((n) => n !== name))) return;
+      setProgramPicker(null);
+      openProgramModal(phase, null);
+      setProgramModal((cur) => (cur ? { ...cur, program: name } : cur));
+    }
+  };
+  const openCustomProgram = () => {
+    const list = (programPicker && programPicker.checked) || [];
+    const phase = (programPicker && programPicker.phase) || "during";
+    if (!commitPicker(list)) return;
     setProgramPicker(null);
     openProgramModal(phase, null);
-    if (name) setProgramModal((cur) => (cur ? { ...cur, program: name } : cur));
-  };
-  const addSelectedPrograms = () => {
-    const names = (programPicker && programPicker.checked) || [];
-    if (!names.length) return;
-    const phaseOfName = (n) => (PROGRAM_PRESET_GROUPS.find((g) => g.items.includes(n)) || {}).phase || "during";
-    const newRows = names.map((n) => ({ id: uid(), phase: phaseOfName(n), task: "", linkedRole: "", fixedText: "", duration: "", startAt: "", program: n, programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "" }));
-    updateEvent(openId, (e) => ({ ...e, rows: [...(e.rows || []), ...newRows] }));
-    setProgramPicker(null);
   };
   const startPickDrag = (ev, name) => {
     ev.preventDefault();
@@ -2840,17 +2907,15 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const phase = programPicker.phase || "during";
     const checked = programPicker.checked || [];
     const toggleChecked = (name) => setProgramPicker((cur) => cur ? { ...cur, checked: (cur.checked || []).includes(name) ? (cur.checked || []).filter((n) => n !== name) : [...(cur.checked || []), name] } : cur);
-    const usedBy = (ph) => new Set(eventGroups(openEvent, ph).map((g) => norm(g[0].program).toUpperCase()));
     return ReactDOM.createPortal(
-      <div className="no-print" style={styles.modalOverlay} onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setProgramPicker(null); }}>
+      <div className="no-print" style={styles.modalOverlay}>
         <div style={{ ...styles.modalCard, maxWidth: 520, maxHeight: "90vh", overflowY: "auto" }}>
           <div style={styles.modalIconRow}>
             <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
             <div style={styles.modalTitle}>Choose a program</div>
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--t6B6B6B)", marginBottom: 12 }}>Tick the programs you need, drag ⠿ to set their order, then press Add selected. Or tap a ticked program to set it up one at a time.</div>
+          <div style={{ fontSize: 12.5, color: "var(--t6B6B6B)", marginBottom: 12 }}>Tick the programs you need and drag ⠿ to set their order, then press Save. Tap a ticked program to open and set it up.</div>
           {PROGRAM_PRESET_GROUPS.map((grp) => {
-            const used = usedBy(grp.phase);
             return (
               <div key={grp.phase} style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--t6B6B6B)", borderBottom: "1px solid rgba(128,128,128,0.35)", paddingBottom: 4, marginBottom: 8 }}>{grp.label}</div>
@@ -2870,16 +2935,14 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                             style={{ cursor: "grab", touchAction: "none", userSelect: "none", fontSize: 18, lineHeight: 1, padding: "6px 2px", opacity: 0.75, flex: "0 0 auto" }}>⠿</span>
                         )}
                         {on ? (
-                          <button onClick={() => pickProgramPreset(name, grp.phase)}
+                          <button onClick={() => openCheckedProgram(name, grp.phase)}
                             style={{ flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bA9782F)", background: "var(--bA9782F)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "left", fontFamily: "system-ui, sans-serif" }}>
                             <span style={{ display: "inline-block", minWidth: 18, marginRight: 6, opacity: 0.85 }}>{num}.</span>{name}
-                            {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, opacity: 0.85, marginTop: 2 }}>already added</span>}
                           </button>
                         ) : (
                           <div onClick={() => toggleChecked(name)}
                             style={{ flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 10, border: "1px dashed rgba(128,128,128,0.45)", opacity: 0.55, cursor: "pointer", fontSize: 13, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>
                             {name}
-                            {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>already added</span>}
                           </div>
                         )}
                       </div>
@@ -2890,12 +2953,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             );
           })}
           <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button onClick={addSelectedPrograms} disabled={checked.length === 0}
-                style={{ ...styles.smallBtn, background: "var(--b1F3864)", opacity: checked.length ? 1 : 0.4, cursor: checked.length ? "pointer" : "not-allowed" }}>＋ Add selected ({checked.length})</button>
-              <button onClick={() => pickProgramPreset("")} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>＋ Custom program</button>
+            <button onClick={openCustomProgram} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>＋ Custom program</button>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={cancelPicker} style={{ ...styles.smallBtn, background: "#6B6B6B" }}>Cancel</button>
+              <button onClick={savePicker} style={{ ...styles.smallBtn, background: "var(--b1F3864)" }}>Save</button>
             </div>
-            <button onClick={() => setProgramPicker(null)} style={{ ...styles.smallBtn, background: "#6B6B6B" }}>Cancel</button>
           </div>
         </div>
       </div>,
@@ -3173,7 +3235,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 Programs ({prog.programs}) · {ev.title || "Untitled event"}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                {canEdit && <button onClick={() => setProgramPicker({ phase: "during", checked: [] })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
+                {canEdit && <button onClick={() => setProgramPicker({ phase: "during", checked: presetState(ev).checked })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
                 <button onClick={() => setMode("list")} aria-label="Close"
                   style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", fontSize: 17, cursor: "pointer", flexShrink: 0 }}>×</button>
               </div>
