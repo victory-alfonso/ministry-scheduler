@@ -1968,6 +1968,8 @@ const EVENT_PHASES = [
   { id: "after", label: "After service", short: "After" },
 ];
 const phaseOf = (row) => row.phase || "during";
+// Quick-pick list shown when "+ Program" is pressed on an event
+const PROGRAM_PRESETS = ["CALL TIME", "HUDDLE", "PRE-SERVICE PREPARATION", "CALL TO WORSHIP", "PRAISE AND WORSHIP", "TRANSITION", "3-2-1", "ANNOUNCEMENT", "GIVING", "WORD", "MINISTRY TIME", "CELEBRATION SONG", "COMMUNION", "BENEDICTION"];
 
 // Names for an event live in event.assignments, keyed by "teamId|roleId" (same idea as the Sunday assignKey).
 // Task rows link to a role, ministry blocks list roles, and both read the same key.
@@ -2492,12 +2494,19 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   useEffect(() => () => { dropUntouched(Object.keys(autoMade.current)); }, []);
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
+  const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
   useEffect(() => {
-    if (mode !== "detail" || programModal) return;
+    if (!programPicker) return;
+    const onKey = (e) => { if (e.key === "Escape") setProgramPicker(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [programPicker]);
+  useEffect(() => {
+    if (mode !== "detail" || programModal || programPicker) return;
     const onKey = (e) => { if (e.key === "Escape") setMode("list"); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [mode, programModal]);
+  }, [mode, programModal, programPicker]);
   // Event sheet print: if the sheet is taller/wider than one page, shrink it to fit a single page right
   // before printing (Print button and Ctrl+P both fire these events), then restore full size afterward.
   const eventSheetRef = useRef(null);
@@ -2715,6 +2724,41 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const removeGroup = (group) => {
     if (!window.confirm("Remove this program and its roles/tasks?")) return;
     updateEvent(openId, (e) => ({ ...e, rows: e.rows.filter((r) => !group.some((g) => g.id === r.id)) }));
+  };
+  const pickProgramPreset = (name) => {
+    const phase = (programPicker && programPicker.phase) || "during";
+    setProgramPicker(null);
+    openProgramModal(phase, null);
+    if (name) setProgramModal((cur) => (cur ? { ...cur, program: name } : cur));
+  };
+  const renderProgramPicker = () => {
+    const phase = programPicker.phase || "during";
+    const used = new Set(eventGroups(openEvent, phase).map((g) => norm(g[0].program).toUpperCase()));
+    return ReactDOM.createPortal(
+      <div className="no-print" style={styles.modalOverlay} onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setProgramPicker(null); }}>
+        <div style={{ ...styles.modalCard, maxWidth: 520, maxHeight: "90vh", overflowY: "auto" }}>
+          <div style={styles.modalIconRow}>
+            <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
+            <div style={styles.modalTitle}>Choose a program</div>
+          </div>
+          <div style={{ fontSize: 12.5, color: "var(--t6B6B6B)", marginBottom: 12 }}>Tap one to add it. You can still set the time, minutes and roles next.</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 8, marginBottom: 12 }}>
+            {PROGRAM_PRESETS.map((name) => (
+              <button key={name} onClick={() => pickProgramPreset(name)}
+                style={{ padding: "11px 12px", borderRadius: 10, border: "1px solid var(--bA9782F)", background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "left", fontFamily: "system-ui, sans-serif", position: "relative" }}>
+                {name}
+                {used.has(name) && <span style={{ display: "block", fontSize: 10.5, fontWeight: 500, opacity: 0.65, marginTop: 2 }}>already added</span>}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
+            <button onClick={() => pickProgramPreset("")} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>＋ Custom program</button>
+            <button onClick={() => setProgramPicker(null)} style={{ ...styles.smallBtn, background: "#6B6B6B" }}>Cancel</button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
   };
   const renderProgramModal = () => {
     const m = programModal;
@@ -2987,7 +3031,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 Programs ({prog.programs}) · {ev.title || "Untitled event"}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                {canEdit && <button onClick={() => openProgramModal("during", null)} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
+                {canEdit && <button onClick={() => setProgramPicker({ phase: "during" })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
                 <button onClick={() => setMode("list")} aria-label="Close"
                   style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", fontSize: 17, cursor: "pointer", flexShrink: 0 }}>×</button>
               </div>
@@ -4050,6 +4094,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         );
       })()}
       {mode === "detail" && openEvent && renderEventDetail()}
+      {programPicker && renderProgramPicker()}
       {programModal && renderProgramModal()}
       {repeatConfirm && mode === "detail" && openEvent && renderRepeatConfirm()}
       {seriesCal && renderSeriesCalendar()}
