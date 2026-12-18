@@ -3800,7 +3800,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
             <div style={{ flex: 1, minHeight: 0, overflowY: narrow ? "visible" : "auto", padding: "0 18px 18px" }}>
               {phaseBlocks.length === 0 && <div style={{ opacity: 0.8, fontSize: 13.5, padding: "10px 2px" }}>No programs yet.{canEdit ? " Tap + Program to add one." : ""}</div>}
-              {phaseBlocks.length > 0 && (
+              {(
                 <div className="no-print" style={{ marginBottom: 6 }}>
                   <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 8px" }}>Live preview of the printed sheet. Use + Program to add, remove or reorder programs, and + Ministry for the ministries at the bottom.</div>
                   <div style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 8px 22px rgba(0,0,0,0.4)" }}>
@@ -4181,7 +4181,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             {wide && actions}
           </div>
         )}
-        {showPrev && renderPreviewCard(ministryFormResult(openEvent, f), tabs, wide ? null : actions)}
+        {showPrev && renderPreviewCard(ministryFormResult(
+          // keep the other ministries ticked in the picker (still a draft) visible in the preview
+          ministryDraftRef.current ? ministryPickResult(openEvent, ministryDraftRef.current.filter((id) => f.blockId || id !== f.teamId)) : openEvent, f), tabs, wide ? null : actions)}
       </div>,
       document.body
     );
