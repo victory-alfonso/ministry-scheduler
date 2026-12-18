@@ -2779,7 +2779,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const blankTask = () => ({ id: uid(), task: "", linkedRole: "", fixedText: "" });
   // a program named like a ministry role (e.g. CALL TO WORSHIP = Service Lead — Call to Worship) is linked to that role automatically
   const autoRoleKey = (programName) => {
-    const k = normKey(programName);
+    // programs whose name differs from the role that runs them (TRANSITION / ANNOUNCEMENT are done by Service Lead's Program Flow)
+    const ALIAS = { "transition": "program flow", "announcement": "program flow" };
+    const k0 = normKey(programName);
+    const k = ALIAS[k0] || k0;
     if (!k) return "";
     for (const tm of (config.teams || [])) {
       const r = (tm.roles || []).find((x) => normKey(x.name) === k);
@@ -3496,7 +3499,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               );
             }
             const withSets = (openEvent.ministries || []).filter((b) => (parseInt(b.songs, 10) || 0) >= 2);
-            if (withSets.length === 0) return null;
+            // only shown for a program that is already tied to a set (so it can be changed or cleared); a plain program has no set picker
+            if (withSets.length === 0 || !m.programSet) return null;
             const curTeam = m.programSetTeam || (withSets.find((b) => isWorshipTeam({ id: b.teamId, name: b.title })) || withSets[0]).teamId;
             return (
               <div style={{ marginBottom: 14 }}>
