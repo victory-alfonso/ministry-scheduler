@@ -3131,7 +3131,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       withRemovalCheck(list.filter((n) => n !== name), () => {
         setProgramPicker(null);
         openProgramModal(phase, null);
-        setProgramModal((cur) => (cur ? withAutoRole({ ...cur, program: name, customName: false, fromPicker: true }, name) : cur));
+        // restoreChecked: the picker's ticks (this program included) come back if the form is cancelled
+        setProgramModal((cur) => (cur ? withAutoRole({ ...cur, program: name, customName: false, fromPicker: true, restoreChecked: list.slice() }, name) : cur));
       });
     }
   };
@@ -3157,7 +3158,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const cancelProgramModal = () => {
     const back = programModal && programModal.fromPicker;
     setProgramModal(null);
-    if (back) setProgramPicker({ phase: "during", checked: presetState(openEvent).checked });
+    if (back) setProgramPicker({ phase: "during", checked: (programModal.restoreChecked || presetState(openEvent).checked).slice() });
   };
   const startPickDrag = (ev, name) => {
     ev.preventDefault();
