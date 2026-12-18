@@ -3485,6 +3485,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                 {canEdit && <button onClick={() => setProgramPicker({ phase: "during", checked: presetState(ev).checked })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Program</button>}
+                {canEdit && <button onClick={() => setMinistryPicker({ checked: ministryPresetState(ev).checked })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Ministry</button>}
                 <button onClick={() => setMode("list")} aria-label="Close"
                   style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", fontSize: 17, cursor: "pointer", flexShrink: 0 }}>×</button>
               </div>
@@ -3493,7 +3494,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               {phaseBlocks.length === 0 && <div style={{ opacity: 0.8, fontSize: 13.5, padding: "10px 2px" }}>No programs yet.{canEdit ? " Tap + Program to add one." : ""}</div>}
               {phaseBlocks.length > 0 && (
                 <div className="no-print" style={{ marginBottom: 6 }}>
-                  <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 8px" }}>Live preview of the printed sheet. Use + Program to add, remove or reorder programs.</div>
+                  <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 8px" }}>Live preview of the printed sheet. Use + Program to add, remove or reorder programs, and + Ministry for the ministries at the bottom.</div>
                   <div style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 8px 22px rgba(0,0,0,0.4)" }}>
                     <SheetPreviewScaler>{renderEventSheet(null)}</SheetPreviewScaler>
                   </div>
@@ -3501,12 +3502,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               )}
               {canEdit ? (
                 <div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                    <div style={rightLabel}>Ministries</div>
-                    <button onClick={() => setMinistryPicker({ checked: ministryPresetState(ev).checked })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Ministry</button>
-                  </div>
-                  {(ev.ministries || []).length === 0 && <div style={{ opacity: 0.75, fontSize: 12.5, padding: "2px 2px 8px" }}>No ministries yet. Tap + Ministry to add one.</div>}
-
                   <div style={rightLabel}>Announcements (optional)</div>
                   <textarea value={ev.announcements || ""} onChange={(e) => setField("announcements", e.target.value)} rows={3}
                     style={{ ...dInput, resize: "vertical" }} />
