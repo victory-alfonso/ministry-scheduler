@@ -2188,8 +2188,8 @@ function computeEventRows(event) {
   const serviceStart = clockToMinutes(event.startTime);
   const beforeTotal = rows.filter((r) => phaseOf(r) === "before").reduce((sum, r) => sum + rowMinutes(r), 0);
   const ordered = EVENT_PHASES.flatMap((p) => eventGroups(event, p.id).flat());
-  // New events: the first "before" program starts beforeLeadMins (1 hr) ahead of the service. Older events keep counting back from the service start.
-  const lead = typeof event.beforeLeadMins === "number" ? event.beforeLeadMins : beforeTotal;
+  // The first "before" program (e.g. CALL TIME) always starts 1 hr before the service start; the rest follow it.
+  const lead = typeof event.beforeLeadMins === "number" ? event.beforeLeadMins : 60;
   let cursor = serviceStart === null ? null : serviceStart - lead;
   let lastPhase = "before";
   return ordered.map((row) => {
