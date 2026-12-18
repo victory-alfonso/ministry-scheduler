@@ -1059,6 +1059,15 @@ function findIssues(config, monthState, week, slot, teamId, roleId, name) {
     const selfTeamObj = config.teams.find((t) => t.id === teamId);
     if (otherTeam.thursday || (selfTeamObj && selfTeamObj.thursday)) continue;
 
+    // Song titles (1st/2nd/3rd Song): the same title in two song boxes is "same song", not "serving twice"
+    const selfRoleObj = selfTeamObj && selfTeamObj.roles.find((r) => r.id === roleId);
+    const selfIsSong = songNumber(selfRoleObj) !== null;
+    const otherIsSong = songNumber(otherRole) !== null;
+    if (selfIsSong || otherIsSong) {
+      if (selfIsSong && otherIsSong) issues.push({ type: "duplicate", song: true, team: otherTeam, role: otherRole });
+      continue;
+    }
+
     const otherTag = roleTag(tId, rId);
     const explicitlyAllowed = (config.compatibleGroups || []).some((g) => g.includes(selfTag) && g.includes(otherTag));
     if (explicitlyAllowed) continue;
@@ -5024,6 +5033,23 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
         roleName = custom ? custom.label : "";
       }
       if (!roleName) return;
+      // Song titles: same title in two song boxes of the same set = "same song" (not "serving")
+      const songInfo = (teamId, roleId) => {
+        const t = (config.teams || []).find((x) => x.id === teamId);
+        const tr = t && (t.roles || []).find((r) => r.id === roleId);
+        if (tr) return { name: tr.name, set: 1 };
+        const block = (ev.ministries || []).find((b) => b.teamId === teamId);
+        const c = block && (block.roles || []).find((r) => `c:${r.id}` === roleId);
+        return c ? { name: String(c.label || "").replace(/^\d+(?:st|nd|rd|th) Set – /, ""), set: c.song || 1 } : null;
+      };
+      const si = songInfo(selfTeamId, selfRoleId);
+      const oi = songInfo(tId, rId);
+      const selfSong = !!si && songNumber({ name: si.name }) !== null;
+      const otherSong = !!oi && songNumber({ name: oi.name }) !== null;
+      if (selfSong || otherSong) {
+        if (selfSong && otherSong && si.set === oi.set) issues.push({ type: "duplicate", song: true, team: otherTeam, role: { name: roleName } });
+        return;
+      }
       // the same person on the same role in another set of the same ministry (e.g. 1st Set and 2nd Set Acoustic Guitar) is fine
       if (tId === selfTeamId && baseRoleOf(selfTeamId, selfRoleId) === baseRoleOf(tId, rId)) return;
       const otherTag = roleTag(tId, rId);
@@ -5232,7 +5258,7 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
                 const dupIssues = issues.filter((x) => x.type === "duplicate");
                 const conflictIssues = issues.filter((x) => x.type === "Schedule Conflict");
                 const warnParts = [];
-                if (dupIssues.length > 0) warnParts.push(`Also serving as ${dupIssues.map((i) => i.role.name).join(" & ")} on this team`);
+                if (dupIssues.length > 0) warnParts.push(dupIssues.every((i) => i.song) ? `Same song as ${dupIssues.map((i) => String(i.role.name).replace(/^\d+(?:st|nd|rd|th) Set – /, "")).join(" & ")}` : `Also serving as ${dupIssues.map((i) => i.role.name).join(" & ")} on this team`);
                 if (conflictIssues.length > 0) warnParts.push(`Also scheduled for ${conflictIssues.map((i) => `${i.team.name} — ${i.role.name}`).join(" & ")}`);
                 const warnText = warnParts.length ? warnParts.join(" | ") : null;
                 return (
@@ -6256,7 +6282,7 @@ function AssignView({ config, updateConfig, monthState, updateMonthState, week, 
                     const dupIssues = issues.filter((x) => x.type === "duplicate");
                     const conflictIssues = issues.filter((x) => x.type === "Schedule Conflict");
                     const warningParts = [];
-                    if (dupIssues.length > 0) warningParts.push(`Also serving as ${dupIssues.map((iss) => iss.role.name).join(" & ")} on this team`);
+                    if (dupIssues.length > 0) warningParts.push(dupIssues.every((iss) => iss.song) ? `Same song as ${dupIssues.map((iss) => iss.role.name).join(" & ")}` : `Also serving as ${dupIssues.map((iss) => iss.role.name).join(" & ")} on this team`);
                     if (conflictIssues.length > 0) warningParts.push(`Also scheduled for ${conflictIssues.map((iss) => `${iss.team.name} — ${iss.role.name}`).join(" & ")}`);
                     const nameWarningText = warningParts.length > 0 ? warningParts.join(" | ") : null;
                     const meta = (monthState.editMeta && monthState.editMeta[key]) || null;
