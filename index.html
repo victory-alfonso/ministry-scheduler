@@ -2583,6 +2583,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const ministryDraftRef = useRef(null); // the picker's unsaved ticks while a ministry form is open on top of it
   const [minDrag, setMinDrag] = useState(null); // drag-to-order inside the ministry card: { id, overId, after }
   const minDragRef = useRef(null);
+  const [customAsk, setCustomAsk] = useState(null); // "+ Custom Program": asks which program to add { choice }
   const [confirmDlg, setConfirmDlg] = useState(null); // in-app message box (replaces the browser's confirm/alert): { title, message, confirmLabel, cancelLabel, danger, hideCancel, onConfirm }
   const askConfirm = (opts) => setConfirmDlg(opts);
   const [dragProg, setDragProg] = useState(null); // drag-to-reorder of programs: { phase, id, overId, after }
@@ -2991,6 +2992,15 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       });
     }
   };
+  // tap an extra program (second Praise and Worship, custom program) in the picker to open its form
+  const openExtraProgram = (group, phase) => {
+    const list = (programPicker && programPicker.checked) || [];
+    withRemovalCheck(list, () => {
+      setProgramPicker(null);
+      openProgramModal(phase, group);
+      setProgramModal((cur) => (cur ? { ...cur, fromPicker: true } : cur));
+    });
+  };
   const openCustomProgram = () => {
     const list = (programPicker && programPicker.checked) || [];
     const phase = (programPicker && programPicker.phase) || "during";
@@ -3039,6 +3049,65 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     document.addEventListener("pointermove", move);
     document.addEventListener("pointerup", end);
     document.addEventListener("pointercancel", end);
+  };
+  // "+ Custom Program": first ask which program to add (any existing one, even again, or a brand-new one), then open its form
+  const continueCustomAsk = () => {
+    const c = customAsk && customAsk.choice;
+    if (!c || !programPicker) return;
+    const list = programPicker.checked || [];
+    let phase = programPicker.phase || "during", name = "", isNew = true;
+    if (c !== "__new__") { const at = c.indexOf("|"); phase = c.slice(0, at); name = c.slice(at + 1); isNew = false; }
+    setCustomAsk(null);
+    withRemovalCheck(list, () => {
+      setProgramPicker(null);
+      openProgramModal(phase, null);
+      setProgramModal((cur) => (cur ? { ...cur, program: name, customName: isNew, fromPicker: true } : cur));
+    });
+  };
+  const renderCustomAsk = () => {
+    const BLUE = "#1B4FB8", NAVY = "#10285C";
+    const font = { fontFamily: "system-ui, sans-serif" };
+    const presetNames = new Set(PROGRAM_PRESET_GROUPS.flatMap((g) => g.items));
+    const seen = new Set();
+    const extra = [];
+    EVENT_PHASES.forEach((ph) => eventGroups(openEvent, ph.id).forEach((g) => {
+      const nm = norm(g[0].program);
+      const key = nm.toUpperCase();
+      if (nm && !presetNames.has(key) && !seen.has(key)) { seen.add(key); extra.push({ phase: ph.id, name: nm }); }
+    }));
+    const choice = customAsk.choice;
+    return ReactDOM.createPortal(
+      <div className="no-print" style={{ ...styles.modalOverlay, zIndex: 2000005 }}>
+        <div role="dialog" aria-modal="true" style={{ ...styles.modalCard, maxWidth: 420, background: "#FFFFFF", padding: "22px 22px 18px" }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 14 }}>
+            <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
+            <div style={{ fontSize: 17, fontWeight: 800, color: NAVY, ...font }}>Which program do you want to add?</div>
+          </div>
+          <select value={choice} autoFocus onChange={(ev) => setCustomAsk({ choice: ev.target.value })}
+            style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", marginBottom: 8 }}>
+            <option value="">Choose a program…</option>
+            {PROGRAM_PRESET_GROUPS.map((g) => (
+              <optgroup key={g.phase} label={g.label}>
+                {g.items.map((n) => <option key={`${g.phase}|${n}`} value={`${g.phase}|${n}`}>{n}</option>)}
+              </optgroup>
+            ))}
+            {extra.length > 0 && (
+              <optgroup label="Added in this event">
+                {extra.map((x) => <option key={`${x.phase}|${x.name}`} value={`${x.phase}|${x.name}`}>{x.name}</option>)}
+              </optgroup>
+            )}
+            <option value="__new__">+ New program (type a name)</option>
+          </select>
+          <div style={{ fontSize: 12, lineHeight: 1.4, color: "#5A6580", marginBottom: 16, ...font }}>Pick one that is already in the list to add it again (for example a second Praise and Worship), or choose New program for a name that is not there.</div>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <button onClick={() => setCustomAsk(null)} style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Cancel</button>
+            <button onClick={continueCustomAsk} disabled={!choice}
+              style={{ padding: "9px 20px", borderRadius: 9, border: "none", background: BLUE, color: "#FFFFFF", cursor: choice ? "pointer" : "not-allowed", opacity: choice ? 1 : 0.45, fontSize: 13, fontWeight: 700, ...font }}>Continue</button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
   };
   const renderConfirmDlg = () => {
     const d = confirmDlg;
@@ -3144,11 +3213,29 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                     </div>
                   );
                 })}
+                {(() => {
+                  // programs that are not the single preset one: a second Praise and Worship, or any custom program
+                  const managed = new Set(Object.values(presetState(openEvent).map).map((g) => g[0].id));
+                  return eventGroups(openEvent, grp.phase).filter((g) => !managed.has(g[0].id) && norm(g[0].program)).map((g) => {
+                    const setNo = g[0].programSet;
+                    return (
+                      <div key={g[0].id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px", borderRadius: 11, minHeight: 38, boxSizing: "border-box", background: "#FFFFFF", border: "1px solid #DCE4F2", boxShadow: "0 1px 3px rgba(16,40,92,0.10)" }}>
+                        <button onClick={() => openExtraProgram(g, grp.phase)}
+                          style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: NAVY, ...font }}>
+                          <span style={{ flex: "0 0 auto", height: 24, padding: "0 9px", boxSizing: "border-box", borderRadius: 12, background: "#E3ECFA", color: BLUE, fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>ADDED</span>
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{norm(g[0].program)}{setNo ? <span style={{ fontWeight: 600, opacity: 0.7 }}> · {ordinalNum(setNo)} Set</span> : null}</span>
+                        </button>
+                        <button onClick={() => removeGroup(g)} aria-label="Remove program" title="Remove"
+                          style={{ flex: "0 0 auto", width: 28, height: 28, borderRadius: "50%", border: "none", background: "#FBE9E5", color: "#A6402F", cursor: "pointer", fontSize: 14, fontWeight: 800, ...font }}>✕</button>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             </div>
           ))}
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", paddingTop: 12, borderTop: "1px solid rgba(16,40,92,0.12)" }}>
-            <button onClick={openCustomProgram}
+            <button onClick={() => setCustomAsk({ choice: "" })}
               style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 14px", borderRadius: 9, border: `1.5px solid ${BLUE}`, background: "#FFFFFF", color: BLUE, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>
               <span style={{ fontSize: 17, lineHeight: 1 }}>+</span> Custom Program
             </button>
@@ -4766,6 +4853,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       {programModal && renderProgramModal()}
       {ministryPicker && renderMinistryPicker()}
       {ministryModal && renderMinistryModal()}
+      {customAsk && programPicker && openEvent && renderCustomAsk()}
       {confirmDlg && renderConfirmDlg()}
       {repeatConfirm && mode === "detail" && openEvent && renderRepeatConfirm()}
       {seriesCal && renderSeriesCalendar()}
