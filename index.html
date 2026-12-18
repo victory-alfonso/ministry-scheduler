@@ -1998,6 +1998,33 @@ function ProgramIcon({ name, size = 18 }) {
   );
 }
 
+// Shows its children at a fixed 800px width, scaled down to fit the space it is in (used for the live sheet preview)
+function SheetPreviewScaler({ children }) {
+  const boxRef = useRef(null);
+  const innerRef = useRef(null);
+  const [fit, setFit] = useState({ scale: 1, h: null });
+  useEffect(() => {
+    const box = boxRef.current, inner = innerRef.current;
+    if (!box || !inner) return undefined;
+    const measure = () => {
+      const w = inner.offsetWidth, h = inner.offsetHeight, bw = box.clientWidth;
+      if (!w || !bw) return;
+      const scale = Math.min(1, bw / w);
+      setFit((f) => (Math.abs(f.scale - scale) < 0.001 && f.h !== null && Math.abs(f.h - h * scale) < 1 ? f : { scale, h: h * scale }));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro) { ro.observe(box); ro.observe(inner); }
+    window.addEventListener("resize", measure);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  return (
+    <div ref={boxRef} style={{ width: "100%", height: fit.h === null ? "auto" : fit.h, overflow: "hidden" }}>
+      <div ref={innerRef} style={{ width: 800, transform: `scale(${fit.scale})`, transformOrigin: "top left" }}>{children}</div>
+    </div>
+  );
+}
+
 // Names for an event live in event.assignments, keyed by "teamId|roleId" (same idea as the Sunday assignKey).
 // Task rows link to a role, ministry blocks list roles, and both read the same key.
 const eventRoleKey = (teamId, roleId) => `${teamId}|${roleId}`;
@@ -2522,6 +2549,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
   const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
+  const [progView, setProgView] = useState("preview"); // right panel of the event editor: "preview" (printed sheet) or "list" (edit / reorder programs)
   const [confirmDlg, setConfirmDlg] = useState(null); // in-app message box (replaces the browser's confirm/alert): { title, message, confirmLabel, cancelLabel, danger, hideCancel, onConfirm }
   const askConfirm = (opts) => setConfirmDlg(opts);
   const [dragProg, setDragProg] = useState(null); // drag-to-reorder of programs: { phase, id, overId, after }
@@ -3365,10 +3393,27 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                   style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", fontSize: 17, cursor: "pointer", flexShrink: 0 }}>×</button>
               </div>
             </div>
+            {phaseBlocks.length > 0 && (
+              <div style={{ display: "flex", gap: 6, padding: "0 18px 10px" }}>
+                {[["preview", "Preview"], ["list", "Programs"]].map(([id, label]) => (
+                  <button key={id} onClick={() => setProgView(id)}
+                    style={{ padding: "6px 14px", borderRadius: 20, border: "1px solid rgba(255,255,255,0.25)", cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "system-ui, sans-serif",
+                      background: progView === id ? "rgba(255,255,255,0.92)" : "transparent", color: progView === id ? "#16294B" : "rgba(255,255,255,0.85)" }}>{label}</button>
+                ))}
+              </div>
+            )}
             <div style={{ flex: 1, minHeight: 0, overflowY: narrow ? "visible" : "auto", padding: "0 18px 18px" }}>
               {phaseBlocks.length === 0 && <div style={{ opacity: 0.8, fontSize: 13.5, padding: "10px 2px" }}>No programs yet.{canEdit ? " Tap + Program to add one." : ""}</div>}
-              {canEdit && phaseBlocks.length > 0 && <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 2px" }}>Tap a program to edit it. Drag ⠿ to change the order.</div>}
-              {phaseBlocks.map(({ phase, groups }) => (
+              {canEdit && progView === "list" && phaseBlocks.length > 0 && <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 2px" }}>Tap a program to edit it. Drag ⠿ to change the order.</div>}
+              {progView === "preview" && phaseBlocks.length > 0 && (
+                <div className="no-print" style={{ marginBottom: 6 }}>
+                  <div style={{ fontSize: 11.5, opacity: 0.65, padding: "0 2px 8px" }}>Live preview of the printed sheet. Open “Programs” to edit or reorder.</div>
+                  <div style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 8px 22px rgba(0,0,0,0.4)" }}>
+                    <SheetPreviewScaler>{renderEventSheet(null)}</SheetPreviewScaler>
+                  </div>
+                </div>
+              )}
+              {progView === "list" && phaseBlocks.map(({ phase, groups }) => (
                 <div key={phase.id}>
                   <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.7, textTransform: "uppercase", color: "rgba(255,255,255,0.6)", margin: "10px 2px 6px" }}>{phase.label}</div>
                   {groups.map((group) => {
@@ -4164,7 +4209,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const labelStyle = { fontSize: 12, fontWeight: 700, color: "var(--t6B6B6B)", marginBottom: 3 };
   const fieldWrap = { display: "flex", flexDirection: "column", flex: "1 1 180px", minWidth: 0 };
 
-  if (mode === "print" && openEvent) {
+  // The printed sheet of the open event. Used by the print page and by the live preview in the event panel.
+  const renderEventSheet = (sheetRef) => {
+    if (!openEvent) return null;
     const computed = computeEventRows(openEvent);
     // blank Time/Program cells get merged into the row above, same as the Master List
     const spanList = (starts) => starts.map((isStart, i) => {
@@ -4269,17 +4316,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       ));
     };
     return (
-      <div className="print-sheet-wrap" style={styles.viewWrap}>
-        <div className="no-print sheet-toolbar">
-          <button onClick={() => setMode("detail")} style={{ ...styles.smallBtn, whiteSpace: "normal" }}>← Back</button>
-          <button onClick={() => window.print()} style={{ ...styles.smallBtn, background: "var(--bA9782F)", whiteSpace: "normal" }}>🖨 Print</button>
-          <button onClick={() => saveEventImage([openEvent.title, openEvent.date && eventDateLabel(openEvent.date)].filter(Boolean).join(" - "))} disabled={exportingImage}
-            style={{ ...styles.smallBtn, background: "var(--b2F4858)", opacity: exportingImage ? 0.6 : 1, whiteSpace: "normal" }}>
-            {exportingImage ? "Working…" : "🖼 Save as Image"}
-          </button>
-        </div>
-        <div className="sheet-scroll">
-          <div className="print-sheet paper" style={styles.sheet} ref={eventSheetRef}>
+          <div className="print-sheet paper" style={styles.sheet} ref={sheetRef}>
             <div className="print-sheet-watermark" style={styles.sheetWatermark} aria-hidden="true">
               <img src="./icons/VictoryWatermark.png" alt="" style={styles.sheetWatermarkImg} />
             </div>
@@ -4380,6 +4417,21 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               })()}
             </div>
           </div>
+    );
+  };
+  if (mode === "print" && openEvent) {
+    return (
+      <div className="print-sheet-wrap" style={styles.viewWrap}>
+        <div className="no-print sheet-toolbar">
+          <button onClick={() => setMode("detail")} style={{ ...styles.smallBtn, whiteSpace: "normal" }}>← Back</button>
+          <button onClick={() => window.print()} style={{ ...styles.smallBtn, background: "var(--bA9782F)", whiteSpace: "normal" }}>🖨 Print</button>
+          <button onClick={() => saveEventImage([openEvent.title, openEvent.date && eventDateLabel(openEvent.date)].filter(Boolean).join(" - "))} disabled={exportingImage}
+            style={{ ...styles.smallBtn, background: "var(--b2F4858)", opacity: exportingImage ? 0.6 : 1, whiteSpace: "normal" }}>
+            {exportingImage ? "Working…" : "🖼 Save as Image"}
+          </button>
+        </div>
+        <div className="sheet-scroll">
+          {renderEventSheet(eventSheetRef)}
         </div>
       </div>
     );
