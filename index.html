@@ -3980,7 +3980,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       const team = teams.find((t) => t.id === id);
       if (!team || used.has(id)) return;
       used.add(id);
-      out.push(list.find((b) => b.teamId === id) || { id: uid(), teamId: id, title: team.name, roles: (team.roles || []).map((r) => ({ id: uid(), roleId: r.id, label: r.name, value: "" })) });
+      out.push(list.find((b) => b.teamId === id) || { id: uid(), teamId: id, title: team.name, roles: [] }); // roles are picked with the "Add role" button
     });
     const kept = new Set(out.map((b) => b.id));
     list.forEach((b) => {
@@ -4036,7 +4036,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const form = {
       blockId: block ? block.id : null, teamId,
       title: block ? block.title || team.name : team.name,
-      roleIds: block ? Array.from(new Set((block.roles || []).filter((r) => r.roleId).map((r) => r.roleId))) : (team.roles || []).map((r) => r.id),
+      roleIds: block ? Array.from(new Set((block.roles || []).filter((r) => r.roleId).map((r) => r.roleId))) : [], // a newly ticked ministry starts with no roles selected
       hideInPrint: !!(block && block.hideInPrint), pane: "edit",
       side: (() => {
         const vis = (openEvent.ministries || []).filter((b) => !b.hideInPrint);
@@ -4110,7 +4110,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const renderMinistryPicker = () => {
     const checked = ministryPicker.checked || [];
     const toggle = (id) => {
-      if (!checked.includes(id) && !(openEvent.ministries || []).some((b) => b.teamId === id)) { openNewMinistry(id); return; }
       setMinistryPicker((cur) => (cur ? { ...cur, checked: cur.checked.includes(id) ? cur.checked.filter((x) => x !== id) : [...cur.checked, id] } : cur));
     };
     const BLUE = "#1B4FB8", NAVY = "#10285C";
@@ -4175,13 +4174,16 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                       <button onClick={() => openCheckedMinistry(t.id)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: NAVY, ...font }}>
                         <span style={{ flex: "0 0 auto", minWidth: 30, height: 24, padding: "0 8px", boxSizing: "border-box", borderRadius: 12, background: NAVY, color: "#FFFFFF", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{num}.</span>
                         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{t.name}</span>
-                        <span style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: "50%", background: "#E3ECFA", color: BLUE, display: "flex", alignItems: "center", justifyContent: "center" }}><ProgramIcon name="HUDDLE" /></span>
                       </button>
                     ) : (
                       <div onClick={() => toggle(t.id)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, cursor: "pointer", color: NAVY, opacity: 0.5, ...font }}>
                         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{t.name}</span>
                         <span style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: "50%", background: "#E3ECFA", color: BLUE, display: "flex", alignItems: "center", justifyContent: "center" }}><ProgramIcon name="HUDDLE" /></span>
                       </div>
+                    )}
+                    {on && (
+                      <button type="button" onClick={() => openCheckedMinistry(t.id)}
+                        style={{ flex: "0 0 auto", padding: "4px 10px", borderRadius: 14, border: `1px solid ${BLUE}`, background: "#FFFFFF", color: BLUE, cursor: "pointer", fontSize: 11.5, fontWeight: 700, ...font }}>+ Add role</button>
                     )}
                   </div>
                 );
@@ -4970,7 +4972,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               {(() => {
                 // a ministry with sets that programs already list under themselves (e.g. each Praise and Worship) is not repeated at the bottom
                 const setsShownInPrograms = (b) => (parseInt(b.songs, 10) || 0) >= 2 && (sheetEv.rows || []).some((r) => r.programSet && (r.programSetTeam ? r.programSetTeam === b.teamId : isWorshipTeam({ id: b.teamId, name: b.title })));
-                const ministries = (sheetEv.ministries || []).filter((b) => !b.hideInPrint && !setsShownInPrograms(b)); // "Show this card on the print sheet" unticked = left out
+                const ministries = (sheetEv.ministries || []).filter((b) => !b.hideInPrint && !setsShownInPrograms(b) && (b.roles || []).length > 0); // "Show this card on the print sheet" unticked = left out
                 const renderMinistry = (block) => (
                   <div key={block.id} style={{ marginBottom: 14 }}>
                     <div style={styles.sheetSectionHead}>{(block.title || "").toUpperCase()}</div>
