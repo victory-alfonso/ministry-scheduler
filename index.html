@@ -1982,6 +1982,32 @@ const PROGRAM_PRESET_GROUPS = [
   { phase: "before", label: "Before service", items: ["CALL TIME", "HUDDLE", "PRE-SERVICE PREPARATION"] },
   { phase: "during", label: "During service", items: ["CALL TO WORSHIP", "PRAISE AND WORSHIP", "TRANSITION", "3-2-1", "ANNOUNCEMENT", "GIVING", "WORD", "MINISTRY TIME", "CELEBRATION SONG", "COMMUNION", "BENEDICTION"] },
 ];
+// Automatic default timing for a program added from "+ Program".
+// mins = duration; before = fixed start that many minutes BEFORE the service start (otherwise the start is automatic:
+// it follows the end of the previous program, and CALL TO WORSHIP starts at the service start).
+const PROGRAM_DEFAULT_TIMING = {
+  "call time": { mins: 60 },
+  "huddle": { before: 30, mins: 20 },
+  "pre-service preparation": { before: 20, mins: 20 },
+  "call to worship": { mins: 2 },
+  "praise and worship": { mins: 18 },
+  "transition": { mins: 3 },
+  "3-2-1": { mins: 4 },
+  "announcement": { mins: 2 },
+  "giving": { mins: 3 },
+  "word": { mins: 25 },
+  "ministry time": { mins: 5 },
+  "celebration song": { mins: 5 },
+  "benediction": { mins: 2 },
+};
+// -> { duration, startAt, autoStart } for a program name, relative to the event's service start (empty values when there is no default)
+function defaultProgramTiming(programName, serviceStartTime) {
+  const d = PROGRAM_DEFAULT_TIMING[normKey(programName)];
+  if (!d) return { duration: "", startAt: "", autoStart: false };
+  const sm = clockToMinutes(serviceStartTime);
+  const startAt = d.before && sm !== null ? minutesToClock(sm - d.before) : "";
+  return { duration: String(d.mins), startAt, autoStart: !!startAt };
+}
 // Little line icons for the program picker (name -> svg shapes)
 const PROGRAM_ICON_SHAPES = {
   "CALL TIME": <><circle cx="12" cy="12" r="9.5" /><polyline points="12 6.5 12 12 15.5 14" /></>,
@@ -2710,6 +2736,12 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     ...prev, events: (prev.events || []).map((e) => (e.id === id ? updater(e) : e)),
   }));
   const setField = (field, value) => updateEvent(openId, (e) => ({ ...e, [field]: value }));
+  // changing the service start also moves the default "before the service" start times (Huddle, Pre-service ...), not hand-set ones
+  const shiftServiceStart = (value) => updateEvent(openId, (e) => {
+    const a = clockToMinutes(e.startTime), b = clockToMinutes(value);
+    if (a === null || b === null || a === b) return { ...e, startTime: value };
+    return { ...e, startTime: value, rows: (e.rows || []).map((r) => (r.autoStart && clockToMinutes(r.startAt) !== null ? { ...r, startAt: minutesToClock(clockToMinutes(r.startAt) + (b - a)) } : r)) };
+  });
   const setRowField = (rowId, field, value) => updateEvent(openId, (e) => ({
     ...e, rows: e.rows.map((r) => (r.id === rowId ? { ...r, [field]: value } : r)),
   }));
@@ -2827,22 +2859,30 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   // fills the Role/Task lines of a NEW program (only while they are still empty or still the automatic ones)
   const withAutoRole = (cur, name) => {
     if (!cur || cur.rowIds) return cur;
+    // automatic default Start at / Mins for the program name (only while they are empty or still the automatic ones)
+    if (cur.autoTiming || (!norm(cur.duration) && !norm(cur.startAt))) {
+      const tm = defaultProgramTiming(name, openEvent && openEvent.startTime);
+      cur = { ...cur, duration: tm.duration, startAt: tm.startAt, autoStartAt: tm.autoStart ? tm.startAt : "", autoTiming: !!(tm.duration || tm.startAt) };
+    }
     const untouched = cur.tasks.every((t) => t.auto || (!norm(t.task) && !t.linkedRole && !norm(t.fixedText)));
     if (!untouched) return cur;
     const preset = presetTasks(name);
     return { ...cur, tasks: preset ? preset.map((p) => ({ ...blankTask(), ...p, auto: true })) : [blankTask()] };
   };
   // rows of a brand-new program added from the "+ Program" card
-  const newProgramRows = (phase, name) => (presetTasks(name) || [{}]).map((p, i) => ({
-    id: uid(), phase, task: p.task || "", linkedRole: p.linkedRole || "", fixedText: p.fixedText || "", duration: "", startAt: "",
+  const newProgramRows = (phase, name) => (presetTasks(name) || [{}]).map((p, i) => {
+    const tm = i === 0 ? defaultProgramTiming(name, openEvent && openEvent.startTime) : { duration: "", startAt: "", autoStart: false };
+    return {
+    id: uid(), phase, task: p.task || "", linkedRole: p.linkedRole || "", fixedText: p.fixedText || "", duration: tm.duration, startAt: tm.startAt, autoStart: tm.autoStart,
     program: i === 0 ? name : "", programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "",
-  }));
+  }; });
   const openProgramModal = (phaseId, group) => {
     const first = group && group[0];
     setProgramModal({
       phase: phaseId,
       rowIds: group ? group.map((r) => r.id) : null,
       startAt: first ? first.startAt || "" : "",
+      autoStartAt: first && first.autoStart ? first.startAt || "" : "",
       duration: first ? first.duration || "" : "",
       program: first ? first.program || "" : "",
       customName: !(first && norm(first.program)),
@@ -2888,6 +2928,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         return {
           ...base, id: t.id, phase: m.phase, task: t.task, linkedRole: t.linkedRole, fixedText: t.fixedText, mergeVolAbove: !!t.mergeVolAbove,
           duration: i === 0 ? m.duration : "", startAt: i === 0 ? m.startAt : "",
+          autoStart: i === 0 && !!norm(m.startAt) && m.startAt === m.autoStartAt,
           program: i === 0 ? m.program : "", programNote: i === 0 ? m.programNote : "",
           programSubRoles: i === 0 ? m.programSubRoles : [],
           programSet: m.programSet || 0,
@@ -3422,7 +3463,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   );
   const renderProgramModal = () => {
     const m = programModal;
-    const setM = (field, value) => setProgramModal((cur) => (field === "program" ? withAutoRole({ ...cur, program: value }, value) : { ...cur, [field]: value }));
+    const setM = (field, value) => setProgramModal((cur) => (field === "program" ? withAutoRole({ ...cur, program: value }, value) : { ...cur, [field]: value, ...(field === "duration" || field === "startAt" ? { autoTiming: false } : null) }));
     const setTask = (id, field, value) => setProgramModal((cur) => ({
       ...cur,
       tasks: cur.tasks.map((t) => {
@@ -3492,7 +3533,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         })}>Edit</button>
                     )}
                     {(unlocked || fixed) && (
-                      <button type="button" style={linkBtn} onClick={() => setProgramModal((cur) => (cur ? { ...cur, startAt: "", startUnlocked: false } : cur))}>Use automatic</button>
+                      <button type="button" style={linkBtn} onClick={() => setProgramModal((cur) => (cur ? { ...cur, startAt: "", startUnlocked: false, autoTiming: false } : cur))}>Use automatic</button>
                     )}
                   </div>
                 </div>
@@ -3692,7 +3733,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 <div style={{ display: "flex", gap: 8, marginTop: 0 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={dLabel}>Start time</div>
-                    <input type="time" value={ev.startTime || ""} onChange={(e) => setField("startTime", e.target.value)} style={{ ...dInput, padding: "6px 8px" }} />
+                    <input type="time" value={ev.startTime || ""} onChange={(e) => shiftServiceStart(e.target.value)} style={{ ...dInput, padding: "6px 8px" }} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={dLabel}>End (auto)</div>
