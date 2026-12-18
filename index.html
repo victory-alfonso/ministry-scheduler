@@ -2003,12 +2003,14 @@ const PROGRAM_DEFAULT_TIMING = {
 };
 // With a COMMUNION in the event, the CELEBRATION SONG is 3 mins instead of 5 (only while its duration is still the automatic one)
 const eventHasCommunion = (e) => ((e && e.rows) || []).some((r) => normKey(r.program) === "communion");
+// rows saved before the automatic durations existed have no flag: a Celebration Song still at 3 or 5 mins counts as automatic
+const isAutoDuration = (r) => !!r && (r.autoDuration === true || (r.autoDuration === undefined && normKey(r.program) === "celebration song" && ["3", "5"].includes(String(r.duration).trim())));
 function syncCelebrationDuration(e) {
   const rows = e.rows || [];
   const want = eventHasCommunion(e) ? "3" : "5";
   let changed = false;
   const next = rows.map((r) => {
-    if (r.autoDuration && normKey(r.program) === "celebration song" && String(r.duration) !== want) { changed = true; return { ...r, duration: want }; }
+    if (isAutoDuration(r) && normKey(r.program) === "celebration song" && String(r.duration) !== want) { changed = true; return { ...r, duration: want }; }
     return r;
   });
   return changed ? { ...e, rows: next } : e;
@@ -2897,7 +2899,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       rowIds: group ? group.map((r) => r.id) : null,
       startAt: first ? first.startAt || "" : "",
       autoStartAt: first && first.autoStart ? first.startAt || "" : "",
-      autoDur: !!(first && first.autoDuration),
+      autoDur: isAutoDuration(first),
       duration: first ? first.duration || "" : "",
       program: first ? first.program || "" : "",
       customName: !(first && norm(first.program)),
@@ -2962,7 +2964,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         const target = rawEventGroups(rest, m.phase).find((g) => g[0].id === m.afterId);
         if (target) insertAt = rest.findIndex((r) => r.id === target[target.length - 1].id) + 1;
       }
-      return { ...e, rows: [...rest.slice(0, insertAt), ...built, ...rest.slice(insertAt)] };
+      return syncCelebrationDuration({ ...e, rows: [...rest.slice(0, insertAt), ...built, ...rest.slice(insertAt)] });
   };
   const saveProgramModal = () => {
     const m = programModal;
@@ -3110,7 +3112,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         }
         rows = next;
       });
-      return { ...e, rows };
+      return syncCelebrationDuration({ ...e, rows });
     }
   };
   const applyPickerChanges = (finalChecked) => updateEvent(openId, (e) => pickerResult(e, finalChecked));
