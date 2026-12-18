@@ -2864,8 +2864,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     return { map, checked };
   };
   // Apply the picker's ticks to the event: ticked = present (in the picker's order), unticked = removed.
-  const applyPickerChanges = (finalChecked) => {
-    updateEvent(openId, (e) => {
+  const pickerResult = (e, finalChecked) => {
+    {
       let rows = e.rows || [];
       PROGRAM_PRESET_GROUPS.forEach((grp) => {
         const phase = grp.phase;
@@ -2891,8 +2891,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         rows = next;
       });
       return { ...e, rows };
-    });
+    }
   };
+  const applyPickerChanges = (finalChecked) => updateEvent(openId, (e) => pickerResult(e, finalChecked));
   // Apply the ticks, asking first when programs would be removed; then run `proceed`.
   const withRemovalCheck = (finalChecked, proceed) => {
     const removed = presetState(openEvent).checked.filter((n) => !finalChecked.includes(n));
@@ -3012,8 +3013,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const BLUE = "#1B4FB8", NAVY = "#10285C";
     const font = { fontFamily: "system-ui, sans-serif" };
     return ReactDOM.createPortal(
-      <div className="no-print" style={styles.modalOverlay}>
-        <div style={{ ...styles.modalCard, maxWidth: 520, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC" }}>
+      <div className="no-print" style={{ ...styles.modalOverlay, gap: 16 }}>
+        <div style={{ ...styles.modalCard, flex: "0 1 520px", minWidth: 0, maxWidth: 520, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC" }}>
           <div style={styles.modalIconRow}>
             <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
             <div style={styles.modalTitle}>Choose a program</div>
@@ -3087,6 +3088,18 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
           </div>
         </div>
+        {typeof window !== "undefined" && window.innerWidth >= 1100 && (
+          <div style={{ ...styles.modalCard, flex: "1 1 0", minWidth: 0, maxWidth: 760, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC", padding: "22px 22px 20px" }}>
+            <div style={styles.modalIconRow}>
+              <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>🖨</div>
+              <div style={styles.modalTitle}>Print preview</div>
+            </div>
+            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#3C4660", marginBottom: 12, fontFamily: "system-ui, sans-serif" }}>Updates as you tick and reorder programs. Nothing is saved until you press Save.</div>
+            <div style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 6px 18px rgba(16,40,92,0.25)", border: "1px solid #DCE4F2" }}>
+              <SheetPreviewScaler>{renderEventSheet(null, pickerResult(openEvent, checked))}</SheetPreviewScaler>
+            </div>
+          </div>
+        )}
       </div>,
       document.body
     );
@@ -4210,9 +4223,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const fieldWrap = { display: "flex", flexDirection: "column", flex: "1 1 180px", minWidth: 0 };
 
   // The printed sheet of the open event. Used by the print page and by the live preview in the event panel.
-  const renderEventSheet = (sheetRef) => {
-    if (!openEvent) return null;
-    const computed = computeEventRows(openEvent);
+  const renderEventSheet = (sheetRef, evArg) => {
+    const sheetEv = evArg || openEvent;
+    if (!sheetEv) return null;
+    const computed = computeEventRows(sheetEv);
     // blank Time/Program cells get merged into the row above, same as the Master List
     const spanList = (starts) => starts.map((isStart, i) => {
       if (!isStart) return 0;
@@ -4220,7 +4234,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       while (i + span < starts.length && !starts[i + span]) span++;
       return span;
     });
-    const bandText = (word) => `${word} OF ${(openEvent.title || "EVENT").toUpperCase()}`;
+    const bandText = (word) => `${word} OF ${(sheetEv.title || "EVENT").toUpperCase()}`;
     const roleNameFor = (key) => {
       const [teamId, roleId] = splitRoleKey(key);
       const team = (config.teams || []).find((t) => t.id === teamId);
@@ -4232,13 +4246,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       const [teamId, roleId] = splitRoleKey(key);
       const team = (config.teams || []).find((t) => t.id === teamId);
       const role = team && (team.roles || []).find((r) => r.id === roleId);
-      return role && role.hasVerse ? ((openEvent.verses || {})[key] || "") : "";
+      return role && role.hasVerse ? ((sheetEv.verses || {})[key] || "") : "";
     };
     // one merged notes cell down the whole table, goes in the first body row
     // Song rows ("1st Song", "2nd Song"...) are not printed as table rows: their titles are listed under the
     // Program label (e.g. PRAISE AND WORSHIP) instead. Returns the rows that stay + the song titles per program row.
     const buildPhase = (phaseId) => {
-      const full = expandProgramSets(openEvent, computed.filter((c) => c.phase === phaseId));
+      const full = expandProgramSets(sheetEv, computed.filter((c) => c.phase === phaseId));
       const rows = [];
       const songs = {};
       let headIdx = -1;
@@ -4247,7 +4261,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         if (startsProgram) headIdx = rows.length;
         const head = rows[headIdx];
         if (!startsProgram && !c.time && isSongTask(c.row.task) && head && norm(head.row.program)) {
-          const title = c.row.fixedText || eventVolunteer(openEvent, setRoleKey(openEvent, c.row.linkedRole, c.row.programSet));
+          const title = c.row.fixedText || eventVolunteer(sheetEv, setRoleKey(sheetEv, c.row.linkedRole, c.row.programSet));
           if (norm(title)) (songs[headIdx] = songs[headIdx] || []).push(title);
           return;
         }
@@ -4270,7 +4284,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       const programSpans = spanList(group.map((c, i) => i === 0 || !!norm(c.row.program)));
       // rows with "merge volunteer with row above" share the cell of the row above (left, vertically centered)
       // (only when the name is the same as the row above; different names stay separate)
-      const volValues = group.map((c) => normKey(c.row.fixedText || eventVolunteer(openEvent, setRoleKey(openEvent, c.row.linkedRole, c.row.programSet))));
+      const volValues = group.map((c) => normKey(c.row.fixedText || eventVolunteer(sheetEv, setRoleKey(sheetEv, c.row.linkedRole, c.row.programSet))));
       const volSpans = spanList(group.map((c, i) => i === 0 || !(c.row.mergeVolAbove && volValues[i] && volValues[i] === volValues[i - 1])));
       return group.map(({ row, time, durationText }, i) => (
         <tr key={row.id}>
@@ -4284,7 +4298,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <td rowSpan={programSpans[i]} style={{ ...styles.sheetTd, fontWeight: 700, verticalAlign: "middle", whiteSpace: "pre-wrap" }}>
               {row.program}
               {(() => {
-                const subLines = (row.programSubRoles || []).map((k) => eventVolunteer(openEvent, setRoleKey(openEvent, k, row.programSet))).filter((v) => norm(v));
+                const subLines = (row.programSubRoles || []).map((k) => eventVolunteer(sheetEv, setRoleKey(sheetEv, k, row.programSet))).filter((v) => norm(v));
                 const songLines = phaseSongs[i] || [];
                 if (subLines.length === 0 && songLines.length === 0 && !norm(row.programNote)) return null;
                 return (
@@ -4305,7 +4319,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           </td>
           {volSpans[i] > 0 && (
             <td rowSpan={volSpans[i]} style={volSpans[i] > 1 ? { ...styles.sheetTd, verticalAlign: "middle", textAlign: "left" } : styles.sheetTd}>
-              {row.fixedText || eventVolunteer(openEvent, setRoleKey(openEvent, row.linkedRole, row.programSet))}
+              {row.fixedText || eventVolunteer(sheetEv, setRoleKey(sheetEv, row.linkedRole, row.programSet))}
             </td>
           )}
           <td style={{ ...styles.sheetTd, textAlign: "center" }}>
@@ -4322,14 +4336,14 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
             <div style={styles.sheetInner}>
               <div style={styles.sheetBannerMain}>{(printSettings.campus || "VICTORY ALFONSO").toUpperCase()}</div>
-              <div style={styles.sheetBannerBold}>{(openEvent.title || "EVENT").toUpperCase()}</div>
-              {openEvent.subtitle && <div style={styles.sheetBannerLight}>{openEvent.subtitle}</div>}
-              {[clockLabel(openEvent.startTime) && `START TIME: ${clockLabel(openEvent.startTime)}`, clockLabel(eventEndTime(openEvent)) && `END TIME: ${clockLabel(eventEndTime(openEvent))}`].filter(Boolean).length > 0 && (
+              <div style={styles.sheetBannerBold}>{(sheetEv.title || "EVENT").toUpperCase()}</div>
+              {sheetEv.subtitle && <div style={styles.sheetBannerLight}>{sheetEv.subtitle}</div>}
+              {[clockLabel(sheetEv.startTime) && `START TIME: ${clockLabel(sheetEv.startTime)}`, clockLabel(eventEndTime(sheetEv)) && `END TIME: ${clockLabel(eventEndTime(sheetEv))}`].filter(Boolean).length > 0 && (
                 <div style={styles.sheetBannerSub}>
-                  {[clockLabel(openEvent.startTime) && `START TIME: ${clockLabel(openEvent.startTime)}`, clockLabel(eventEndTime(openEvent)) && `END TIME: ${clockLabel(eventEndTime(openEvent))}`].filter(Boolean).join(" | ")}
+                  {[clockLabel(sheetEv.startTime) && `START TIME: ${clockLabel(sheetEv.startTime)}`, clockLabel(eventEndTime(sheetEv)) && `END TIME: ${clockLabel(eventEndTime(sheetEv))}`].filter(Boolean).join(" | ")}
                 </div>
               )}
-              {openEvent.date && <div style={styles.sheetBannerSub}>{eventDateLabel(openEvent.date)}</div>}
+              {sheetEv.date && <div style={styles.sheetBannerSub}>{eventDateLabel(sheetEv.date)}</div>}
               <table style={{ ...styles.sheetTable, tableLayout: "fixed" }}>
                 <colgroup>
                   <col style={{ width: "13%" }} />
@@ -4358,7 +4372,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 </tbody>
               </table>
               {(() => {
-                const ministries = (openEvent.ministries || []).filter((b) => !b.hideInPrint); // "Show this card on the print sheet" unticked = left out
+                const ministries = (sheetEv.ministries || []).filter((b) => !b.hideInPrint); // "Show this card on the print sheet" unticked = left out
                 const renderMinistry = (block) => (
                   <div key={block.id} style={{ marginBottom: 14 }}>
                     <div style={styles.sheetSectionHead}>{(block.title || "").toUpperCase()}</div>
@@ -4375,14 +4389,14 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         ) : (
                           <tr key={item.r.id}>
                             <td style={styles.sheetTd}>{String(item.r.label || "").replace(/^\d+(?:st|nd|rd|th) Set – /, "")}</td>
-                            <td style={styles.sheetTd}>{eventVolunteer(openEvent, blockRoleKey(block, item.r))}</td>
+                            <td style={styles.sheetTd}>{eventVolunteer(sheetEv, blockRoleKey(block, item.r))}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 );
-                const headCount = openEvent.showHeadCount && (
+                const headCount = sheetEv.showHeadCount && (
                   <div style={{ marginBottom: 14 }}>
                     <div style={styles.sheetSectionHead}>HEAD COUNT</div>
                     <table style={{ ...styles.sheetTable, tableLayout: "fixed", width: "100%" }}>
@@ -4401,10 +4415,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                     </table>
                   </div>
                 );
-                const announcements = norm(openEvent.announcements) && (
+                const announcements = norm(sheetEv.announcements) && (
                   <div style={{ marginBottom: 14 }}>
                     <div style={styles.sheetSectionHead}>ANNOUNCEMENTS</div>
-                    <table style={{ ...styles.sheetTable, tableLayout: "fixed", width: "100%" }}><tbody><tr><td style={{ ...styles.sheetTd, whiteSpace: "pre-wrap" }}>{openEvent.announcements}</td></tr></tbody></table>
+                    <table style={{ ...styles.sheetTable, tableLayout: "fixed", width: "100%" }}><tbody><tr><td style={{ ...styles.sheetTd, whiteSpace: "pre-wrap" }}>{sheetEv.announcements}</td></tr></tbody></table>
                   </div>
                 );
                 if (ministries.length === 0 && !headCount && !announcements) return null;
