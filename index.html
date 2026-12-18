@@ -3398,7 +3398,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#E3ECFA", border: "1px solid #C9D9F5", borderRadius: 12, padding: "11px 13px", marginBottom: 16, ...font }}>
             <span style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: "50%", background: BLUE, color: "#FFFFFF", fontSize: 13, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Georgia, serif", fontStyle: "italic" }}>i</span>
-            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#1E3A6E" }}>Tick the programs you need and drag the dots to set their order, then press <b>Save</b>. Tap a ticked program to open and set it up.</div>
+            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#1E3A6E" }}>Tick the programs you need and drag the dots to set their order, then press <b>OK</b>. Tap a ticked program to open and set it up.</div>
           </div>
           {PROGRAM_PRESET_GROUPS.map((grp) => (
             <div key={grp.phase} style={{ marginBottom: 16 }}>
@@ -3493,11 +3493,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </button>
             <div style={{ display: "flex", gap: 10 }}>
               <button onClick={cancelPicker}
-                style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Cancel</button>
+                style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Close</button>
               <button onClick={savePicker}
                 style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 20px", borderRadius: 9, border: "none", background: "linear-gradient(180deg, #2A63D6 0%, #1B4FB8 100%)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, boxShadow: "0 2px 6px rgba(27,79,184,0.4)", ...font }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
-                Save
+                OK
               </button>
             </div>
           </div>
@@ -3510,16 +3510,16 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>🖨</div>
               <div style={styles.modalTitle}>Print preview</div>
             </div>
-            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#3C4660", marginBottom: 12, fontFamily: "system-ui, sans-serif" }}>Updates as you tick and reorder programs. Nothing is saved until you press Save.</div>
+            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#3C4660", marginBottom: 12, fontFamily: "system-ui, sans-serif" }}>Updates as you tick and reorder programs. Nothing is saved until you press OK.</div>
             <div style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 6px 18px rgba(16,40,92,0.25)", border: "1px solid #DCE4F2" }}>
               <SheetPreviewScaler>{renderEventSheet(null, pickerResult(openEvent, checked))}</SheetPreviewScaler>
             </div>
             {!wide && (
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 12, marginTop: 14, borderTop: "1px solid rgba(16,40,92,0.12)" }}>
                 <button onClick={cancelPicker}
-                  style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Cancel</button>
+                  style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Close</button>
                 <button onClick={savePicker}
-                  style={{ padding: "9px 22px", borderRadius: 9, border: "none", background: "linear-gradient(180deg, #2A63D6 0%, #1B4FB8 100%)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, boxShadow: "0 2px 6px rgba(27,79,184,0.4)", ...font }}>Save</button>
+                  style={{ padding: "9px 22px", borderRadius: 9, border: "none", background: "linear-gradient(180deg, #2A63D6 0%, #1B4FB8 100%)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, boxShadow: "0 2px 6px rgba(27,79,184,0.4)", ...font }}>OK</button>
               </div>
             )}
           </div>
