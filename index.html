@@ -2576,14 +2576,22 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
   const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
-  // a new Praise and Worship, when the event already has one, starts on the next Worship Team set (the picker can still change it)
+  // how many OTHER programs of the event carry the same name (a program added again gets its own set, like Praise and Worship)
+  const sameNameCount = (ev, name, excludeIds) => {
+    const k = normKey(name);
+    if (!ev || !k) return 0;
+    return EVENT_PHASES.reduce((n, ph) => n + eventGroups(ev, ph.id).filter((g) => normKey(g[0].program) === k && !(excludeIds || []).includes(g[0].id)).length, 0);
+  };
+  // Praise and Worship always offers a set; any other program offers one as soon as the same name is already in the event
+  const programWantsSets = (ev, m) => isPraiseWorship(m.program) || sameNameCount(ev, m.program, m.rowIds || []) >= 1;
+  // a new program with the same name as one already there (e.g. a 2nd Praise and Worship) starts on the next Worship Team set (the picker can still change it)
   useEffect(() => {
     const m = programModal;
-    if (!m || m.rowIds || m.programSet || m.setTouched || !isPraiseWorship(m.program)) return;
+    if (!m || m.rowIds || m.programSet || m.setTouched || !norm(m.program)) return;
     const wt = (config.teams || []).find(isWorshipTeam);
     const ev = events.find((x) => x.id === openId);
     if (!wt || !ev) return;
-    const count = EVENT_PHASES.reduce((n, ph) => n + eventGroups(ev, ph.id).filter((g) => isPraiseWorship(g[0].program)).length, 0);
+    const count = sameNameCount(ev, m.program, []);
     if (count < 1) return;
     setProgramModal((cur) => (cur && !cur.rowIds && !cur.programSet && !cur.setTouched ? { ...cur, programSet: Math.min(10, count + 1), programSetTeam: wt.id } : cur));
   }, [programModal && programModal.program, programModal && programModal.rowIds, programModal && programModal.programSet, programModal && programModal.setTouched]);
@@ -2838,11 +2846,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     updateEvent(openId, (e) => {
       let r = programModalResult(e, m);
       const wt = (config.teams || []).find(isWorshipTeam);
-      if (wt && isPraiseWorship(m.program) && m.programSet) {
+      if (wt && programWantsSets(e, m) && m.programSet) {
         r = ensureTeamSets(r, wt, m.programSet);
-        // the Praise and Worship that was already there and has no set yet becomes the 1st Set
+        // the program of the same name that was already there and has no set yet becomes the 1st Set
         if (m.programSet >= 2 && !m.rowIds) {
-          const firstId = r.rows.find((x) => !m.tasks.some((t) => t.id === x.id) && isPraiseWorship(x.program) && !x.programSet);
+          const firstId = r.rows.find((x) => !m.tasks.some((t) => t.id === x.id) && normKey(x.program) === normKey(m.program) && !x.programSet);
           if (firstId) {
             const grp = EVENT_PHASES.flatMap((ph) => eventGroups(r, ph.id)).find((g) => g[0].id === firstId.id) || [firstId];
             const ids = new Set(grp.map((x) => x.id));
@@ -3453,20 +3461,20 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           )}
           {(() => {
             const wt = (config.teams || []).find(isWorshipTeam);
-            if (wt && isPraiseWorship(m.program)) {
+            if (wt && programWantsSets(openEvent, m)) {
               const wb = (openEvent.ministries || []).find((b) => b.teamId === wt.id);
               const have = Math.max(wb ? parseInt(wb.songs, 10) || 0 : 0, 1, m.programSet || 0);
               const upTo = Math.min(10, have + 1);
               return (
                 <div style={{ marginBottom: 14 }}>
-                  <div style={lbl}>Worship Team set for this Praise and Worship</div>
+                  <div style={lbl}>Worship Team set for this {isPraiseWorship(m.program) ? "Praise and Worship" : (norm(m.program) || "program")}</div>
                   <select value={m.programSet || ""}
                     onChange={(ev) => { const k = parseInt(ev.target.value, 10) || 0; setProgramModal((cur) => ({ ...cur, programSet: k, programSetTeam: k ? wt.id : "", setTouched: true })); }}
                     style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box" }}>
                     <option value="">No set</option>
                     {Array.from({ length: upTo }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{ordinalNum(k)} Set{k > have ? " (new)" : ""}</option>)}
                   </select>
-                  <div style={{ fontSize: 11, color: "var(--t6B6B6B)", marginTop: 4, lineHeight: 1.35 }}>Several Praise and Worship in one service? Add each as its own program and give each its own set. The names of each set are filled in under Worship Team.</div>
+                  <div style={{ fontSize: 11, color: "var(--t6B6B6B)", marginTop: 4, lineHeight: 1.35 }}>Same program more than once in a service (e.g. two Praise and Worship)? Add each as its own program and give each its own set. The names of each set are filled in under Worship Team.</div>
                 </div>
               );
             }
