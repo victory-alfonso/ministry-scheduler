@@ -2110,6 +2110,18 @@ function expandProgramSets(event, list) {
 }
 // rows shown under a ministry on the sheet / read-only list. With 2+ sets each set gets a heading line
 // ({ kind: "head", set, sameAs }), followed by its roles unless it reuses another set's lineup.
+// Praise and Worship can run several times in one service, each with its own Worship Team set
+const isPraiseWorship = (name) => String(name || "").trim().toUpperCase() === "PRAISE AND WORSHIP";
+// makes sure the team has a ministry block on the event with at least n sets (a block made here stays off the print sheet's bottom cards)
+function ensureTeamSets(event, team, n) {
+  if (!team || !(n >= 1)) return event;
+  const list = event.ministries || [];
+  const existing = list.find((b) => b.teamId === team.id);
+  if (existing && (parseInt(existing.songs, 10) || 0) >= n) return event;
+  const base = existing || { id: uid(), teamId: team.id, title: team.name, hideInPrint: true, roles: (team.roles || []).map((r) => ({ id: uid(), roleId: r.id, label: r.name, value: "" })) };
+  const block = reconcileSongRoles({ ...base, songs: n }, team);
+  return { ...event, ministries: existing ? list.map((b) => (b.id === existing.id ? block : b)) : [...list, block] };
+}
 // Which bottom column of the print sheet a ministry card sits in: the side picked in its form, else alternating left / right
 function ministrySide(block, i) {
   return block.side === "left" || block.side === "right" ? block.side : (i % 2 === 0 ? "left" : "right");
@@ -2555,8 +2567,20 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
   const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
+  // a new Praise and Worship, when the event already has one, starts on the next Worship Team set (the picker can still change it)
+  useEffect(() => {
+    const m = programModal;
+    if (!m || m.rowIds || m.programSet || m.setTouched || !isPraiseWorship(m.program)) return;
+    const wt = (config.teams || []).find(isWorshipTeam);
+    const ev = events.find((x) => x.id === openId);
+    if (!wt || !ev) return;
+    const count = EVENT_PHASES.reduce((n, ph) => n + eventGroups(ev, ph.id).filter((g) => isPraiseWorship(g[0].program)).length, 0);
+    if (count < 1) return;
+    setProgramModal((cur) => (cur && !cur.rowIds && !cur.programSet && !cur.setTouched ? { ...cur, programSet: Math.min(10, count + 1), programSetTeam: wt.id } : cur));
+  }, [programModal && programModal.program, programModal && programModal.rowIds, programModal && programModal.programSet, programModal && programModal.setTouched]);
   const [ministryPicker, setMinistryPicker] = useState(null); // "+ Ministry" card: { checked: [teamId...], pane }
   const [ministryModal, setMinistryModal] = useState(null); // "Edit <ministry>" form: { blockId, teamId, title, roleIds, hideInPrint, pane }
+  const ministryDraftRef = useRef(null); // the picker's unsaved ticks while a ministry form is open on top of it
   const [minDrag, setMinDrag] = useState(null); // drag-to-order inside the ministry card: { id, overId, after }
   const minDragRef = useRef(null);
   const [confirmDlg, setConfirmDlg] = useState(null); // in-app message box (replaces the browser's confirm/alert): { title, message, confirmLabel, cancelLabel, danger, hideCancel, onConfirm }
@@ -2801,7 +2825,23 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const m = programModal;
     if (!m) return;
     if (programPhaseIssue(m)) return;
-    updateEvent(openId, (e) => programModalResult(e, m));
+    updateEvent(openId, (e) => {
+      let r = programModalResult(e, m);
+      const wt = (config.teams || []).find(isWorshipTeam);
+      if (wt && isPraiseWorship(m.program) && m.programSet) {
+        r = ensureTeamSets(r, wt, m.programSet);
+        // the Praise and Worship that was already there and has no set yet becomes the 1st Set
+        if (m.programSet >= 2 && !m.rowIds) {
+          const firstId = r.rows.find((x) => !m.tasks.some((t) => t.id === x.id) && isPraiseWorship(x.program) && !x.programSet);
+          if (firstId) {
+            const grp = EVENT_PHASES.flatMap((ph) => eventGroups(r, ph.id)).find((g) => g[0].id === firstId.id) || [firstId];
+            const ids = new Set(grp.map((x) => x.id));
+            r = ensureTeamSets({ ...r, rows: r.rows.map((x) => (ids.has(x.id) ? { ...x, programSet: 1, programSetTeam: wt.id } : x)) }, wt, 1);
+          }
+        }
+      }
+      return r;
+    });
     setProgramModal(null);
     if (m.fromPicker) {
       // opened from the "+ Program" card: go back to it, with this program ticked
@@ -3285,6 +3325,24 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
           )}
           {(() => {
+            const wt = (config.teams || []).find(isWorshipTeam);
+            if (wt && isPraiseWorship(m.program)) {
+              const wb = (openEvent.ministries || []).find((b) => b.teamId === wt.id);
+              const have = Math.max(wb ? parseInt(wb.songs, 10) || 0 : 0, 1, m.programSet || 0);
+              const upTo = Math.min(10, have + 1);
+              return (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={lbl}>Worship Team set for this Praise and Worship</div>
+                  <select value={m.programSet || ""}
+                    onChange={(ev) => { const k = parseInt(ev.target.value, 10) || 0; setProgramModal((cur) => ({ ...cur, programSet: k, programSetTeam: k ? wt.id : "", setTouched: true })); }}
+                    style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box" }}>
+                    <option value="">No set</option>
+                    {Array.from({ length: upTo }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{ordinalNum(k)} Set{k > have ? " (new)" : ""}</option>)}
+                  </select>
+                  <div style={{ fontSize: 11, color: "var(--t6B6B6B)", marginTop: 4, lineHeight: 1.35 }}>Several Praise and Worship in one service? Add each as its own program and give each its own set. The names of each set are filled in under Worship Team.</div>
+                </div>
+              );
+            }
             const withSets = (openEvent.ministries || []).filter((b) => (parseInt(b.songs, 10) || 0) >= 2);
             if (withSets.length === 0) return null;
             const curTeam = m.programSetTeam || (withSets.find((b) => isWorshipTeam({ id: b.teamId, name: b.title })) || withSets[0]).teamId;
@@ -3672,10 +3730,14 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         return block ? ministrySide(block, idx < 0 ? vis.length : idx) : ministrySide({}, vis.length);
       })(),
     };
-    withMinistryRemovalCheck(block ? list : list.filter((id) => id !== teamId), () => { setMinistryPicker(null); setMinistryModal(form); });
+    // opening a ministry to edit it does not apply (or ask about) the picker's other ticks: they stay as a draft until Save in the picker
+    ministryDraftRef.current = list.slice();
+    setMinistryPicker(null);
+    setMinistryModal(form);
   };
   const backToMinistryPicker = (extraTeamId) => {
-    const checked = ministryPresetState(openEvent).checked.slice();
+    const checked = (ministryDraftRef.current || ministryPresetState(openEvent).checked).slice();
+    ministryDraftRef.current = null;
     if (extraTeamId && !checked.includes(extraTeamId)) checked.push(extraTeamId);
     setMinistryPicker({ checked });
   };
@@ -4489,6 +4551,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
           {programSpans[i] > 0 && (
             <td rowSpan={programSpans[i]} style={{ ...styles.sheetTd, fontWeight: 700, verticalAlign: "middle", whiteSpace: "pre-wrap" }}>
               {row.program}
+              {(() => {
+                const setBlock = row.programSet ? (sheetEv.ministries || []).find((b) => b.teamId === row.programSetTeam) : null;
+                return setBlock && (parseInt(setBlock.songs, 10) || 0) >= 2 ? <div style={{ fontWeight: 600, fontSize: 10.5, marginTop: 2 }}>{ordinalNum(row.programSet).toUpperCase()} SET</div> : null;
+              })()}
               {(() => {
                 const subLines = (row.programSubRoles || []).map((k) => eventVolunteer(sheetEv, setRoleKey(sheetEv, k, row.programSet))).filter((v) => norm(v));
                 const songLines = phaseSongs[i] || [];
