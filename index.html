@@ -5539,7 +5539,7 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
                 const setCount = Math.max(parseInt(block.songs, 10) || 0, ...roles.map(setOf));
                 const groupOf = (r) => { const n = stripSetPrefix(r.label); return /leader/i.test(n) ? "lead" : /song/i.test(n) ? "songs" : "music"; };
                 const GROUPS = [
-                  { id: "lead", title: "Leadership", icon: "👥", color: "#7C4DDB" },
+                  { id: "lead", title: "Leaders", icon: "👥", color: "#7C4DDB" },
                   { id: "music", title: "Musicians", icon: "🎵", color: "#2E9E5B" },
                   { id: "songs", title: "Song List", icon: "📝", color: "#D9962B" },
                 ];
