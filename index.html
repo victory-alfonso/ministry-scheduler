@@ -4040,6 +4040,16 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     setMinistryPicker(null);
     setMinistryModal(form);
   };
+  // ticking a ministry that is not on the event yet opens its "Edit <ministry>" form right away, with no roles selected
+  const openNewMinistry = (teamId) => {
+    const team = teams.find((t) => t.id === teamId);
+    if (!team) return;
+    const list = ((ministryPicker && ministryPicker.checked) || []).filter((id) => id !== teamId);
+    const vis = (openEvent.ministries || []).filter((b) => !b.hideInPrint);
+    ministryDraftRef.current = list; // Cancel in the form leaves this ministry unticked; Save ticks it
+    setMinistryPicker(null);
+    setMinistryModal({ blockId: null, teamId, title: team.name, roleIds: [], hideInPrint: false, pane: "edit", side: ministrySide({}, vis.length) });
+  };
   const backToMinistryPicker = (extraTeamId) => {
     const checked = (ministryDraftRef.current || ministryPresetState(openEvent).checked).slice();
     ministryDraftRef.current = null;
@@ -4090,7 +4100,10 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   };
   const renderMinistryPicker = () => {
     const checked = ministryPicker.checked || [];
-    const toggle = (id) => setMinistryPicker((cur) => (cur ? { ...cur, checked: cur.checked.includes(id) ? cur.checked.filter((x) => x !== id) : [...cur.checked, id] } : cur));
+    const toggle = (id) => {
+      if (!checked.includes(id) && !(openEvent.ministries || []).some((b) => b.teamId === id)) { openNewMinistry(id); return; }
+      setMinistryPicker((cur) => (cur ? { ...cur, checked: cur.checked.includes(id) ? cur.checked.filter((x) => x !== id) : [...cur.checked, id] } : cur));
+    };
     const BLUE = "#1B4FB8", NAVY = "#10285C";
     const font = { fontFamily: "system-ui, sans-serif" };
     const wide = vw >= 800;
