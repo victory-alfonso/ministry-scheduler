@@ -2182,6 +2182,33 @@ function ensureTeamSets(event, team, n) {
   const block = reconcileSongRoles({ ...base, songs: n }, team);
   return { ...event, ministries: existing ? list.map((b) => (b.id === existing.id ? block : b)) : [...list, block] };
 }
+// After a program is removed, drop Worship Team sets that no program uses any more (and the names typed into them)
+function trimUnusedSets(e, teams) {
+  let changed = false;
+  let assignments = e.assignments;
+  const ministries = (e.ministries || []).map((b) => {
+    const n = parseInt(b.songs, 10) || 0;
+    if (n < 2) return b;
+    const team = (teams || []).find((t) => t.id === b.teamId);
+    if (!team || !isWorshipTeam(team)) return b;
+    const used = (e.rows || []).filter((r) => r.programSet && (r.programSetTeam ? r.programSetTeam === b.teamId : true)).map((r) => parseInt(r.programSet, 10) || 0);
+    if (used.length === 0) return b;
+    const maxUsed = Math.max(1, ...used);
+    if (n <= maxUsed) return b;
+    const nb = reconcileSongRoles({ ...b, songs: maxUsed }, team);
+    const keep = new Set((nb.roles || []).map((r) => blockRoleKey(nb, r)));
+    (b.roles || []).forEach((r) => {
+      const k = blockRoleKey(b, r);
+      if (!keep.has(k) && assignments && Object.prototype.hasOwnProperty.call(assignments, k)) {
+        if (assignments === e.assignments) assignments = { ...assignments };
+        delete assignments[k];
+      }
+    });
+    changed = true;
+    return nb;
+  });
+  return changed ? { ...e, ministries, assignments } : e;
+}
 // Which bottom column of the print sheet a ministry card sits in: the side picked in its form, else alternating left / right
 function ministrySide(block, i) {
   return block.side === "left" || block.side === "right" ? block.side : (i % 2 === 0 ? "left" : "right");
@@ -2769,7 +2796,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const printSettings = config.printSettings || {};
 
   const updateEvent = (id, updater) => updateConfig((prev) => ({
-    ...prev, events: (prev.events || []).map((e) => (e.id === id ? syncCelebrationDuration(updater(e)) : e)),
+    ...prev, events: (prev.events || []).map((e) => (e.id === id ? syncCelebrationDuration(trimUnusedSets(updater(e), prev.teams)) : e)),
   }));
   const setField = (field, value) => updateEvent(openId, (e) => ({ ...e, [field]: value }));
   // changing the service start also moves the default "before the service" start times (Huddle, Pre-service ...), not hand-set ones
@@ -3436,7 +3463,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                         <button onClick={() => openCheckedProgram(name, grp.phase)}
                           style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: NAVY, ...font }}>
                           <span style={{ flex: "0 0 auto", minWidth: 30, height: 24, padding: "0 8px", boxSizing: "border-box", borderRadius: 12, background: NAVY, color: "#FFFFFF", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{num}.</span>
-                          <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{name}</span>
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{name}{(() => {
+                            const grs = evMap[name] || [];
+                            const own = grs[0] && grs[0].programSet;
+                            const hasLater = Object.keys(evMap).some((k) => k[0] === "#" && evMap[k][0] && norm(evMap[k][0].program) === norm(name) && (parseInt(evMap[k][0].programSet, 10) || 0) >= 2);
+                            const sn = own || (hasLater ? 1 : 0);
+                            return sn ? <span style={{ fontWeight: 600, opacity: 0.7 }}> · {ordinalNum(sn)} Set</span> : null;
+                          })()}</span>
                           <span style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: "50%", background: "#E3ECFA", color: BLUE, display: "flex", alignItems: "center", justifyContent: "center" }}><ProgramIcon name={name} /></span>
                         </button>
                       ) : (
@@ -5463,7 +5496,8 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
               )}
               {(() => {
                 const stripSetPrefix = (l) => String(l || "").replace(/^\d+(?:st|nd|rd|th) Set – /, "");
-                const setOf = (r) => { const m = String(r.label || "").match(/^(\d+)(?:st|nd|rd|th) Set – /); return m ? parseInt(m[1], 10) : 0; };
+                const worshipTeam = isWorshipTeam(team);
+                const setOf = (r) => { const m = String(r.label || "").match(/^(\d+)(?:st|nd|rd|th) Set – /); return m ? parseInt(m[1], 10) : (worshipTeam && (parseInt(((event.ministries || []).find((b) => b.teamId === team.id) || {}).songs, 10) || 0) >= 1 ? 1 : 0); };
                 const renderRole = (role, grouped) => {
                 const [, roleId] = splitRoleKey(role.key);
                 const teamRole = (team.roles || []).find((r) => r.id === roleId);
