@@ -2855,8 +2855,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         { task: "WORSHIP TEAM PRACTICE", linkedRole: "", fixedText: "WORSHIP TEAM" },
       ];
       case "huddle": return [
-        { task: "PROGRAM FLOW RECAP", linkedRole: roleKeyById("admin", "flow"), fixedText: "" },
-        { task: "WORD OF ENCOURAGEMENT", linkedRole: roleKeyById("admin", "encouragement"), fixedText: "" },
+        // matched by role NAME (not by id): the ids in a saved Manage Teams setup can sit on differently named roles
+        { task: "PROGRAM FLOW RECAP", linkedRole: roleKeyByName(["program flow"]), fixedText: "" },
+        { task: "WORD OF ENCOURAGEMENT", linkedRole: roleKeyByName(["word of encouragement", "encouragement"]), fixedText: "" },
         { task: "TEAM JESUS PRAYER", linkedRole: roleKeyById("prayer", "prayer"), fixedText: "" },
       ];
       case "pre-service preparation": return [
