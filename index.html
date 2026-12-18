@@ -4842,10 +4842,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       const phaseSongs = phaseData[phaseId].songs;
       const timeSpans = spanList(group.map((c, i) => i === 0 || !!c.time));
       const programSpans = spanList(group.map((c, i) => i === 0 || !!norm(c.row.program)));
-      // rows with "merge volunteer with row above" share the cell of the row above (left, vertically centered)
-      // (only when the name is the same as the row above; different names stay separate)
+      // consecutive rows with the same volunteer name share one merged cell (left, vertically centered); different names stay separate
       const volValues = group.map((c) => normKey(c.row.fixedText || eventVolunteer(sheetEv, setRoleKey(sheetEv, c.row.linkedRole, c.row.programSet))));
-      const volSpans = spanList(group.map((c, i) => i === 0 || !(c.row.mergeVolAbove && volValues[i] && volValues[i] === volValues[i - 1])));
+      const volSpans = spanList(group.map((c, i) => i === 0 || !(volValues[i] && volValues[i] === volValues[i - 1])));
       return group.map(({ row, time, durationText }, i) => (
         <tr key={row.id}>
           {timeSpans[i] > 0 && (
