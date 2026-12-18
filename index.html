@@ -2777,6 +2777,22 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     return team && role ? { team: team.name, role: role.name } : null;
   };
   const blankTask = () => ({ id: uid(), task: "", linkedRole: "", fixedText: "" });
+  // a program named like a ministry role (e.g. CALL TO WORSHIP = Service Lead — Call to Worship) is linked to that role automatically
+  const autoRoleKey = (programName) => {
+    const k = normKey(programName);
+    if (!k) return "";
+    for (const tm of (config.teams || [])) {
+      const r = (tm.roles || []).find((x) => normKey(x.name) === k);
+      if (r) return eventRoleKey(tm.id, r.id);
+    }
+    return "";
+  };
+  // fills the first Role/Task of a NEW program with the matching role (and drops an earlier automatic link that no longer matches)
+  const withAutoRole = (cur, name) => {
+    if (!cur || cur.rowIds) return cur;
+    const key = autoRoleKey(name);
+    return { ...cur, tasks: cur.tasks.map((t, i) => (i === 0 && (t.auto || !t.linkedRole) ? { ...t, linkedRole: key, auto: !!key } : t)) };
+  };
   const openProgramModal = (phaseId, group) => {
     const first = group && group[0];
     setProgramModal({
@@ -2970,7 +2986,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         const managedIds = new Set(groups.filter((g) => keyById[g[0].id] !== undefined).map((g) => g[0].id));
         const current = groups.filter((g) => managedIds.has(g[0].id)).map((g) => keyById[g[0].id]);
         if (want.join("|") === current.join("|")) return; // nothing changed here
-        const wantGroups = want.map((n) => map[n] || [{ id: uid(), phase, task: "", linkedRole: "", fixedText: "", duration: "", startAt: "", program: n, programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "" }]);
+        const wantGroups = want.map((n) => map[n] || [{ id: uid(), phase, task: "", linkedRole: "", fixedText: "", duration: "", startAt: "", program: n, programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "" }].map((r) => (r.program && !r.linkedRole ? { ...r, linkedRole: autoRoleKey(r.program) } : r)));
         const firstManaged = groups.findIndex((g) => managedIds.has(g[0].id));
         const others = (list) => list.filter((g) => !managedIds.has(g[0].id));
         const before = firstManaged < 0 ? others(groups) : others(groups.slice(0, firstManaged));
@@ -3022,7 +3038,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       withRemovalCheck(list.filter((n) => n !== name), () => {
         setProgramPicker(null);
         openProgramModal(phase, null);
-        setProgramModal((cur) => (cur ? { ...cur, program: name, customName: false, fromPicker: true } : cur));
+        setProgramModal((cur) => (cur ? withAutoRole({ ...cur, program: name, customName: false, fromPicker: true }, name) : cur));
       });
     }
   };
@@ -3095,7 +3111,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     withRemovalCheck(list, () => {
       setProgramPicker(null);
       openProgramModal(phase, null);
-      setProgramModal((cur) => (cur ? { ...cur, program: name, customName: isNew, fromPicker: true } : cur));
+      setProgramModal((cur) => (cur ? withAutoRole({ ...cur, program: name, customName: isNew, fromPicker: true }, name) : cur));
     });
   };
   const renderCustomAsk = () => {
@@ -3354,12 +3370,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   );
   const renderProgramModal = () => {
     const m = programModal;
-    const setM = (field, value) => setProgramModal((cur) => ({ ...cur, [field]: value }));
+    const setM = (field, value) => setProgramModal((cur) => (field === "program" ? withAutoRole({ ...cur, program: value }, value) : { ...cur, [field]: value }));
     const setTask = (id, field, value) => setProgramModal((cur) => ({
       ...cur,
       tasks: cur.tasks.map((t) => {
         if (t.id !== id) return t;
         const next = { ...t, [field]: value };
+        if (field === "linkedRole") next.auto = false;
         return next;
       }),
     }));
