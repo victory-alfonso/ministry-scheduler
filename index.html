@@ -3982,7 +3982,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       if (want && !has) roles = [...roles, { id: uid(), roleId: tr.id, label: tr.name, value: "" }];
       if (!want && has) roles = roles.filter((r) => r.roleId !== tr.id);
     });
-    let block = existing ? { ...existing, title: f.title, hideInPrint: !!f.hideInPrint, side: f.side, roles } : { id: uid(), teamId: f.teamId, title: f.title, hideInPrint: !!f.hideInPrint, side: f.side, roles };
+    // a ministry card always shows on the print sheet; only a card whose sets are already listed inside the programs stays hidden
+    const setManaged = (e.rows || []).some((r) => r.programSet && (r.programSetTeam ? r.programSetTeam === f.teamId : isWorshipTeam(team)));
+    let block = existing ? { ...existing, title: f.title, hideInPrint: setManaged ? !!existing.hideInPrint : false, side: f.side, roles } : { id: uid(), teamId: f.teamId, title: f.title, hideInPrint: false, side: f.side, roles };
     if (parseInt(block.songs, 10) > 0) block = reconcileSongRoles(block, team);
     return { ...e, ministries: existing ? list.map((b) => (b.id === existing.id ? block : b)) : [...list, block] };
   };
@@ -4198,7 +4200,21 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
             <div style={lbl}>Ministry name on the sheet</div>
             <input value={f.title} onChange={(e) => setF("title", e.target.value)} style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", fontWeight: 700, marginBottom: 14 }} />
-            <div style={lbl}>Roles shown for this event</div>
+            {(() => {
+              const allIds = team ? (team.roles || []).map((r) => r.id) : [];
+              const allOn = allIds.length > 0 && allIds.every((id) => f.roleIds.includes(id));
+              return (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 3 }}>
+                  <div style={{ ...lbl, marginBottom: 0 }}>Roles shown for this event</div>
+                  {allIds.length > 0 && (
+                    <button type="button" onClick={() => setMinistryModal((cur) => (cur ? { ...cur, roleIds: allOn ? [] : allIds.slice() } : cur))}
+                      style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 12, fontWeight: 700, color: BLUE, textDecoration: "underline", fontFamily: "system-ui, sans-serif" }}>
+                      {allOn ? "Unselect all" : "Select all"}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
             {team && (team.roles || []).length > 0 ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
                 {team.roles.map((tr) => (
@@ -4209,10 +4225,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 ))}
               </div>
             ) : <div style={{ fontSize: 12.5, opacity: 0.7, marginBottom: 14 }}>This team has no roles yet.</div>}
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", marginBottom: 6 }}>
-              <input type="checkbox" checked={!f.hideInPrint} onChange={(e) => setF("hideInPrint", !e.target.checked)} />
-              Show this card on the print sheet
-            </label>
             <div style={lbl}>Position at the bottom of the sheet</div>
             <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
               {[["left", "Left"], ["right", "Right"]].map(([id, label]) => (
