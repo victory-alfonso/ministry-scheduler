@@ -3565,6 +3565,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               </div>
             );
           })()}
+          {!(isPraiseWorship(m.program) && m.tasks.every((t) => !norm(t.task) && !t.linkedRole && !norm(t.fixedText))) && (
+            <>
           <div style={lbl}>Role / Task (linked to a ministry role)</div>
           {m.tasks.map((t) => (
             <div key={t.id} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
@@ -3587,6 +3589,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             </div>
           ))}
           <button onClick={addTask} style={{ ...styles.smallBtn, background: "var(--b2F4858)", marginBottom: 14 }}>+ Role / Task</button>
+            </>
+          )}
           <div style={lbl}>Extra lines under Program (kusang kinukuha sa ministry role, e.g. 1st Song, 2nd Song, 3rd Song)</div>
           {m.programSubRoles.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
