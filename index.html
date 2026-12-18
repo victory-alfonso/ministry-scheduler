@@ -1938,7 +1938,7 @@ function App() {
 const padTwo = (n) => String(n).padStart(2, "0");
 
 const blankEvent = () => ({
-  id: uid(), title: "", subtitle: "", date: "", startTime: "19:00", announcements: "",
+  id: uid(), title: "", subtitle: "", date: "", startTime: "19:00", announcements: "", beforeLeadMins: 60,
   rows: [{ id: uid(), duration: "", program: "", volunteer: "" }],
 });
 
@@ -2110,6 +2110,10 @@ function expandProgramSets(event, list) {
 }
 // rows shown under a ministry on the sheet / read-only list. With 2+ sets each set gets a heading line
 // ({ kind: "head", set, sameAs }), followed by its roles unless it reuses another set's lineup.
+// Which bottom column of the print sheet a ministry card sits in: the side picked in its form, else alternating left / right
+function ministrySide(block, i) {
+  return block.side === "left" || block.side === "right" ? block.side : (i % 2 === 0 ? "left" : "right");
+}
 function blockDisplayRows(block) {
   const roles = block.roles || [];
   const n = parseInt(block.songs, 10) || 0;
@@ -2184,7 +2188,9 @@ function computeEventRows(event) {
   const serviceStart = clockToMinutes(event.startTime);
   const beforeTotal = rows.filter((r) => phaseOf(r) === "before").reduce((sum, r) => sum + rowMinutes(r), 0);
   const ordered = EVENT_PHASES.flatMap((p) => eventGroups(event, p.id).flat());
-  let cursor = serviceStart === null ? null : serviceStart - beforeTotal;
+  // New events: the first "before" program starts beforeLeadMins (1 hr) ahead of the service. Older events keep counting back from the service start.
+  const lead = typeof event.beforeLeadMins === "number" ? event.beforeLeadMins : beforeTotal;
+  let cursor = serviceStart === null ? null : serviceStart - lead;
   let lastPhase = "before";
   return ordered.map((row) => {
     const phase = phaseOf(row);
@@ -3500,95 +3506,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                     <button onClick={() => setMinistryPicker({ checked: ministryPresetState(ev).checked })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Ministry</button>
                   </div>
                   {(ev.ministries || []).length === 0 && <div style={{ opacity: 0.75, fontSize: 12.5, padding: "2px 2px 8px" }}>No ministries yet. Tap + Ministry to add one.</div>}
-                  {(ev.ministries || []).map((block) => {
-                    const team = teams.find((t) => t.id === block.teamId);
-                    return (
-                      <div key={block.id} style={cardBox}>
-                        <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-                          <input value={block.title || ""} onChange={(e) => updateMinistry(block.id, (b) => ({ ...b, title: e.target.value }))} style={{ ...dInput, fontWeight: 700 }} />
-                          <button onClick={() => removeMinistry(block.id)} style={{ ...styles.smallBtn, background: "var(--bA6402F)" }} aria-label="Remove ministry">✕</button>
-                        </div>
-                        {team && (team.roles || []).length > 0 && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 8 }}>
-                            {team.roles.map((teamRole) => (
-                              <label key={teamRole.id} style={{ fontSize: 12.5, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-                                <input type="checkbox" checked={(block.roles || []).some((r) => r.roleId === teamRole.id)} onChange={() => toggleTeamRole(block, teamRole)} />
-                                {teamRole.name}
-                              </label>
-                            ))}
-                          </div>
-                        )}
-                        {(() => {
-                          const setCount = parseInt(block.songs, 10) || 0;
-                          const draft = setsDraft[block.id] !== undefined ? setsDraft[block.id] : setCount;
-                          return (
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginBottom: 10, flexWrap: "wrap" }}>
-                              <span>Number of sets</span>
-                              <select value={draft || ""} onChange={(e) => setSetsDraft((cur) => ({ ...cur, [block.id]: parseInt(e.target.value, 10) || 0 }))} style={{ ...dInput, width: "auto", maxWidth: 110 }}>
-                                <option value="" style={{ background: "#1F3864" }}>Not set</option>
-                                {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n} style={{ background: "#1F3864" }}>{n}</option>)}
-                              </select>
-                              {draft !== setCount && (
-                                <button onClick={() => { setSongCount(block, draft); setSetsDraft((cur) => { const c = { ...cur }; delete c[block.id]; return c; }); }}
-                                  style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>{setCount ? "Update" : "Proceed"}</button>
-                              )}
-                              <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", marginLeft: "auto" }}>
-                                <input type="checkbox" checked={!block.hideInPrint} onChange={(e) => updateMinistry(block.id, (b) => ({ ...b, hideInPrint: !e.target.checked }))} />
-                                Show this card on the print sheet
-                              </label>
-                            </div>
-                          );
-                        })()}
-                        {(parseInt(block.songs, 10) || 0) >= 2 && Array.from({ length: parseInt(block.songs, 10) }, (_, i) => i + 1).map((k) => {
-                          const same = k > 1 ? songSameAs(block, k) : null;
-                          const setRoles = (block.roles || []).filter((r) => (k === 1 ? r.roleId : r.song === k));
-                          const plainName = (r) => {
-                            const tr = ((team && team.roles) || []).find((x) => x.id === (r.roleId || r.baseRoleId));
-                            return tr ? tr.name : r.label;
-                          };
-                          return (
-                            <div key={k} style={{ ...cardBox, marginBottom: 10, background: "rgba(255,255,255,0.06)" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-                                <b style={{ fontSize: 13.5 }}>{ordinalNum(k)} Set</b>
-                                {k > 1 && (
-                                  <select value={same || ""} onChange={(e) => setSongSameAs(block, k, parseInt(e.target.value, 10) || 0)} style={{ ...dInput, flex: 1, width: "auto", minWidth: 150 }}>
-                                    <option value="" style={{ background: "#1F3864" }}>Different names per role</option>
-                                    {Array.from({ length: k - 1 }, (_, j) => j + 1).map((j) => <option key={j} value={j} style={{ background: "#1F3864" }}>Same lineup as {ordinalNum(j)} Set</option>)}
-                                  </select>
-                                )}
-                              </div>
-                              {same ? (
-                                <div style={{ fontSize: 12, opacity: 0.75 }}>Same lineup as {ordinalNum(same)} Set</div>
-                              ) : setRoles.length === 0 ? (
-                                <div style={{ fontSize: 12, opacity: 0.6 }}>No roles picked above yet.</div>
-                              ) : setRoles.map((r) => (
-                                <div key={r.id} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
-                                  <div style={{ flex: "0 0 38%", fontSize: 12.5 }}>{plainName(r)}</div>
-                                  <input value={eventVolunteer(ev, blockRoleKey(block, r))} onChange={(e) => setEventName(blockRoleKey(block, r), e.target.value)} placeholder="Name" style={{ ...dInput, flex: 1, width: "auto" }} />
-                                  <label title="Untick to leave this role out of the print sheet" style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, opacity: 0.85, cursor: "pointer" }}>
-                                    <input type="checkbox" checked={!r.hideInPrint} onChange={(e) => setMinistryRole(block, r.id, "hideInPrint", !e.target.checked)} />
-                                    Print
-                                  </label>
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })}
-                        {blockDisplayRows(block).filter((item) => item.kind === "role" && !((parseInt(block.songs, 10) || 0) >= 2 && (item.r.roleId || item.r.song))).map((item) => {
-                          const r = item.r;
-                          const v = eventVolunteer(ev, blockRoleKey(block, r));
-                          return (
-                            <div key={r.id} style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
-                              <input value={r.label || ""} onChange={(e) => setMinistryRole(block, r.id, "label", e.target.value)} placeholder="Role" style={{ ...dInput, flex: "1 1 120px", width: "auto" }} />
-                              <div style={{ fontSize: 12, flex: "0 1 120px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: norm(v) ? 0.95 : 0.5 }}>{norm(v) ? v : "— open —"}</div>
-                              <button onClick={() => removeMinistryRole(block, r.id)} style={{ ...styles.smallBtn, background: "var(--bA6402F)" }} aria-label="Remove role">✕</button>
-                            </div>
-                          );
-                        })}
-                        <button onClick={() => addCustomRole(block)} style={ghostBtn}>+ Custom role</button>
-                      </div>
-                    );
-                  })}
 
                   <div style={rightLabel}>Announcements (optional)</div>
                   <textarea value={ev.announcements || ""} onChange={(e) => setField("announcements", e.target.value)} rows={3}
@@ -3720,7 +3637,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       if (want && !has) roles = [...roles, { id: uid(), roleId: tr.id, label: tr.name, value: "" }];
       if (!want && has) roles = roles.filter((r) => r.roleId !== tr.id);
     });
-    let block = existing ? { ...existing, title: f.title, hideInPrint: !!f.hideInPrint, roles } : { id: uid(), teamId: f.teamId, title: f.title, hideInPrint: !!f.hideInPrint, roles };
+    let block = existing ? { ...existing, title: f.title, hideInPrint: !!f.hideInPrint, side: f.side, roles } : { id: uid(), teamId: f.teamId, title: f.title, hideInPrint: !!f.hideInPrint, side: f.side, roles };
     if (parseInt(block.songs, 10) > 0) block = reconcileSongRoles(block, team);
     return { ...e, ministries: existing ? list.map((b) => (b.id === existing.id ? block : b)) : [...list, block] };
   };
@@ -3754,6 +3671,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       title: block ? block.title || team.name : team.name,
       roleIds: block ? Array.from(new Set((block.roles || []).filter((r) => r.roleId).map((r) => r.roleId))) : (team.roles || []).map((r) => r.id),
       hideInPrint: !!(block && block.hideInPrint), pane: "edit",
+      side: (() => {
+        const vis = (openEvent.ministries || []).filter((b) => !b.hideInPrint);
+        const idx = block ? vis.indexOf(block) : -1;
+        return block ? ministrySide(block, idx < 0 ? vis.length : idx) : ministrySide({}, vis.length);
+      })(),
     };
     withMinistryRemovalCheck(block ? list : list.filter((id) => id !== teamId), () => { setMinistryPicker(null); setMinistryModal(form); });
   };
@@ -3835,7 +3757,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             {tabs}
             <div style={styles.modalIconRow}>
               <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
-              <div style={styles.modalTitle}>Choose a ministry</div>
+              <div style={styles.modalTitle}>Ministry to display at the bottom</div>
             </div>
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#E3ECFA", border: "1px solid #C9D9F5", borderRadius: 12, padding: "11px 13px", marginBottom: 16, ...font }}>
               <span style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: "50%", background: BLUE, color: "#FFFFFF", fontSize: 13, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Georgia, serif", fontStyle: "italic" }}>i</span>
@@ -3932,7 +3854,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
                 {team.roles.map((tr) => (
                   <label key={tr.id} style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input type="checkbox" checked={f.roleIds.includes(tr.id)} onChange={() => setF("roleIds", f.roleIds.includes(tr.id) ? f.roleIds.filter((x) => x !== tr.id) : [...f.roleIds, tr.id])} />
+                    <input type="checkbox" checked={f.roleIds.includes(tr.id)} onChange={() => setMinistryModal((cur) => { if (!cur) return cur; const has = cur.roleIds.includes(tr.id); return { ...cur, roleIds: has ? cur.roleIds.filter((x) => x !== tr.id) : [...cur.roleIds, tr.id], hideInPrint: has ? cur.hideInPrint : false }; })} />
                     {tr.name}
                   </label>
                 ))}
@@ -3942,7 +3864,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               <input type="checkbox" checked={!f.hideInPrint} onChange={(e) => setF("hideInPrint", !e.target.checked)} />
               Show this card on the print sheet
             </label>
-            <div style={{ fontSize: 11.5, opacity: 0.65, marginBottom: 4 }}>Names, sets and extra roles are still set in the ministry card on the event page.</div>
+            <div style={lbl}>Position at the bottom of the sheet</div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+              {[["left", "Left"], ["right", "Right"]].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setF("side", id)}
+                  style={{ flex: 1, padding: "8px 10px", borderRadius: 9, border: `1px solid ${BLUE}`, background: f.side === id ? BLUE : "#FFFFFF", color: f.side === id ? "#FFFFFF" : BLUE, cursor: "pointer", fontSize: 13, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>{label}</button>
+              ))}
+            </div>
             {wide && actions}
           </div>
         )}
@@ -4473,7 +4401,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         updateConfig((prev) => ({
           ...prev,
           events: (prev.events || []).map((e) => (ids.has(e.id)
-            ? { ...e, title: src.title, subtitle: src.subtitle, startTime: src.startTime, cover: src.cover, showHeadCount: src.showHeadCount, rows: cloneJson(src.rows || []), ministries: cloneJson(src.ministries || []) }
+            ? { ...e, title: src.title, subtitle: src.subtitle, startTime: src.startTime, beforeLeadMins: src.beforeLeadMins, cover: src.cover, showHeadCount: src.showHeadCount, rows: cloneJson(src.rows || []), ministries: cloneJson(src.ministries || []) }
             : e)),
         }));
       },
@@ -4693,8 +4621,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 if (ministries.length === 0 && !headCount && !announcements) return null;
                 return (
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14, alignItems: "start" }}>
-                    <div>{ministries.filter((_, i) => i % 2 === 0).map(renderMinistry)}</div>
-                    <div>{ministries.filter((_, i) => i % 2 === 1).map(renderMinistry)}{announcements}{headCount}</div>
+                    <div>{ministries.filter((b, i) => ministrySide(b, i) === "left").map(renderMinistry)}</div>
+                    <div>{ministries.filter((b, i) => ministrySide(b, i) === "right").map(renderMinistry)}{announcements}{headCount}</div>
                   </div>
                 );
               })()}
