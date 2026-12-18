@@ -2914,15 +2914,29 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       onConfirm: () => updateEvent(openId, (e) => ({ ...e, rows: e.rows.filter((r) => !group.some((g) => g.id === r.id)) })) });
   };
   // Which preset programs are already in this event (first match per name, inside its own section), in display order.
+  // Preset programs are keyed by their name; every other named program (a second Praise and Worship, a custom one) is keyed "#<row id>".
   const presetState = (e) => {
     const map = {}, checked = [];
     PROGRAM_PRESET_GROUPS.forEach((grp) => {
       eventGroups(e, grp.phase).forEach((g) => {
         const nm = norm(g[0].program).toUpperCase();
         if (grp.items.includes(nm) && !map[nm]) { map[nm] = g; checked.push(nm); }
+        else if (norm(g[0].program)) { const k = `#${g[0].id}`; map[k] = g; checked.push(k); }
       });
     });
     return { map, checked };
+  };
+  // the picker's list plus every extra program of the event that it does not know about yet (placed after the one before it), minus extras that are gone
+  const withExtraKeys = (list, e) => {
+    const { map, checked: cur } = presetState(e);
+    const out = (list || []).filter((k) => k[0] !== "#" || map[k]);
+    cur.forEach((k, i) => {
+      if (k[0] !== "#" || out.includes(k)) return;
+      let at = 0;
+      for (let j = i - 1; j >= 0; j--) { const idx = out.indexOf(cur[j]); if (idx >= 0) { at = idx + 1; break; } }
+      out.splice(at, 0, k);
+    });
+    return out;
   };
   // Apply the picker's ticks to the event: ticked = present (in the picker's order), unticked = removed.
   const pickerResult = (e, finalChecked) => {
@@ -2931,10 +2945,13 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       PROGRAM_PRESET_GROUPS.forEach((grp) => {
         const phase = grp.phase;
         const { map } = presetState({ rows });
-        const want = finalChecked.filter((n) => grp.items.includes(n));
+        const keyById = {};
+        Object.keys(map).forEach((k) => { keyById[map[k][0].id] = k; });
+        const inPhase = (k) => (k[0] === "#" ? !!map[k] && phaseOf(map[k][0]) === phase : grp.items.includes(k));
+        const want = withExtraKeys(finalChecked, { rows }).filter(inPhase);
         const groups = eventGroups({ rows }, phase);
-        const managedIds = new Set(grp.items.filter((n) => map[n]).map((n) => map[n][0].id));
-        const current = groups.filter((g) => managedIds.has(g[0].id)).map((g) => norm(g[0].program).toUpperCase());
+        const managedIds = new Set(groups.filter((g) => keyById[g[0].id] !== undefined).map((g) => g[0].id));
+        const current = groups.filter((g) => managedIds.has(g[0].id)).map((g) => keyById[g[0].id]);
         if (want.join("|") === current.join("|")) return; // nothing changed here
         const wantGroups = want.map((n) => map[n] || [{ id: uid(), phase, task: "", linkedRole: "", fixedText: "", duration: "", startAt: "", program: n, programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "" }]);
         const firstManaged = groups.findIndex((g) => managedIds.has(g[0].id));
@@ -2957,14 +2974,14 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const applyPickerChanges = (finalChecked) => updateEvent(openId, (e) => pickerResult(e, finalChecked));
   // Apply the ticks, asking first when programs would be removed; then run `proceed`.
   const withRemovalCheck = (finalChecked, proceed) => {
-    const removed = presetState(openEvent).checked.filter((n) => !finalChecked.includes(n));
+    const removed = presetState(openEvent).checked.filter((n) => n[0] !== "#" && !finalChecked.includes(n));
     const go = () => { applyPickerChanges(finalChecked); proceed(); };
     if (!removed.length) { go(); return; }
     askConfirm({ title: "Remove programs?", message: `This will remove ${removed.join(", ")} and their roles/tasks.`, confirmLabel: "Remove", danger: true, onConfirm: go });
   };
   const savePicker = () => {
     const list = (programPicker && programPicker.checked) || [];
-    const removed = presetState(openEvent).checked.filter((n) => !list.includes(n));
+    const removed = presetState(openEvent).checked.filter((n) => n[0] !== "#" && !list.includes(n));
     askConfirm({
       title: "Save these changes?",
       message: removed.length ? `This will also remove ${removed.join(", ")} and their roles/tasks.` : "The programs you ticked will be added to this event.",
@@ -3039,7 +3056,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       if (!(e2 && e2.type === "pointerup" && d && d.overName && d.overName !== d.name)) return;
       setProgramPicker((cur) => {
         if (!cur) return cur;
-        const list = (cur.checked || []).filter((n) => n !== d.name);
+        const list = withExtraKeys(cur.checked || [], openEvent).filter((n) => n !== d.name);
         const to = list.indexOf(d.overName);
         if (to < 0) return cur;
         list.splice(d.after ? to + 1 : to, 0, d.name);
@@ -3137,7 +3154,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     );
   };
   const renderProgramPicker = () => {
-    const checked = programPicker.checked || [];
+    const checked = withExtraKeys(programPicker.checked || [], openEvent);
+    const evMap = presetState(openEvent).map;
     const toggleChecked = (name) => setProgramPicker((cur) => cur ? { ...cur, checked: (cur.checked || []).includes(name) ? (cur.checked || []).filter((n) => n !== name) : [...(cur.checked || []), name] } : cur);
     const BLUE = "#1B4FB8", NAVY = "#10285C";
     const font = { fontFamily: "system-ui, sans-serif" };
@@ -3175,11 +3193,41 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 <span style={{ flex: 1, height: 1, background: "rgba(16,40,92,0.18)" }} />
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                {[...checked.filter((n) => grp.items.includes(n)), ...grp.items.filter((n) => !checked.includes(n))].map((name) => {
+                {(() => {
+                  const phaseKeys = checked.filter((k) => (k[0] === "#" ? !!evMap[k] && phaseOf(evMap[k][0]) === grp.phase : grp.items.includes(k)));
+                  return [...phaseKeys, ...grp.items.filter((n) => !checked.includes(n))].map((name) => {
                   const on = checked.includes(name);
-                  const num = on ? checked.filter((n) => grp.items.includes(n)).indexOf(name) + 1 : 0;
+                  const num = on ? phaseKeys.indexOf(name) + 1 : 0;
                   const over = pickDrag && pickDrag.overName === name && pickDrag.name !== name;
                   const dragging = pickDrag && pickDrag.name === name;
+                  if (name[0] === "#") {
+                    // a second Praise and Worship, or a custom program: tick-less row that can be dragged, opened or removed
+                    const g = evMap[name];
+                    const setNo = g[0].programSet;
+                    return (
+                      <div key={name} data-preset={name}
+                        style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px 6px 10px", borderRadius: 11, minHeight: 38, boxSizing: "border-box",
+                          background: "#FFFFFF", border: "1px solid #DCE4F2",
+                          boxShadow: over ? (pickDrag.after ? "0 4px 0 0 #F2C265" : "0 -4px 0 0 #F2C265") : "0 1px 3px rgba(16,40,92,0.10)",
+                          opacity: dragging ? 0.4 : 1 }}>
+                        <span style={{ width: 20, flex: "0 0 auto" }} />
+                        <span role="button" aria-label="Drag to reorder" title="Drag to reorder" onPointerDown={(e) => startPickDrag(e, name)} onClick={(e) => e.stopPropagation()}
+                          style={{ cursor: "grab", touchAction: "none", userSelect: "none", flex: "0 0 auto", padding: "6px 3px", display: "flex" }}>
+                          <svg width="12" height="18" viewBox="0 0 12 18" fill="#8793AB" aria-hidden="true">
+                            {[3, 9, 15].map((y) => [3, 9].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.7" />))}
+                          </svg>
+                        </span>
+                        <button onClick={() => openExtraProgram(g, grp.phase)}
+                          style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: NAVY, ...font }}>
+                          <span style={{ flex: "0 0 auto", minWidth: 30, height: 24, padding: "0 8px", boxSizing: "border-box", borderRadius: 12, background: NAVY, color: "#FFFFFF", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{num}.</span>
+                          <span style={{ flex: "0 0 auto", height: 22, padding: "0 8px", boxSizing: "border-box", borderRadius: 11, background: "#E3ECFA", color: BLUE, fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>ADDED</span>
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{norm(g[0].program)}{setNo ? <span style={{ fontWeight: 600, opacity: 0.7 }}> · {ordinalNum(setNo)} Set</span> : null}</span>
+                        </button>
+                        <button onClick={() => removeGroup(g)} aria-label="Remove program" title="Remove"
+                          style={{ flex: "0 0 auto", width: 28, height: 28, borderRadius: "50%", border: "none", background: "#FBE9E5", color: "#A6402F", cursor: "pointer", fontSize: 14, fontWeight: 800, ...font }}>✕</button>
+                      </div>
+                    );
+                  }
                   return (
                     <div key={name} data-preset={on ? name : undefined}
                       style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px 6px 10px", borderRadius: 11, minHeight: 38, boxSizing: "border-box",
@@ -3212,23 +3260,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                       )}
                     </div>
                   );
-                })}
-                {(() => {
-                  // programs that are not the single preset one: a second Praise and Worship, or any custom program
-                  const managed = new Set(Object.values(presetState(openEvent).map).map((g) => g[0].id));
-                  return eventGroups(openEvent, grp.phase).filter((g) => !managed.has(g[0].id) && norm(g[0].program)).map((g) => {
-                    const setNo = g[0].programSet;
-                    return (
-                      <div key={g[0].id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px", borderRadius: 11, minHeight: 38, boxSizing: "border-box", background: "#FFFFFF", border: "1px solid #DCE4F2", boxShadow: "0 1px 3px rgba(16,40,92,0.10)" }}>
-                        <button onClick={() => openExtraProgram(g, grp.phase)}
-                          style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: NAVY, ...font }}>
-                          <span style={{ flex: "0 0 auto", height: 24, padding: "0 9px", boxSizing: "border-box", borderRadius: 12, background: "#E3ECFA", color: BLUE, fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>ADDED</span>
-                          <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{norm(g[0].program)}{setNo ? <span style={{ fontWeight: 600, opacity: 0.7 }}> · {ordinalNum(setNo)} Set</span> : null}</span>
-                        </button>
-                        <button onClick={() => removeGroup(g)} aria-label="Remove program" title="Remove"
-                          style={{ flex: "0 0 auto", width: 28, height: 28, borderRadius: "50%", border: "none", background: "#FBE9E5", color: "#A6402F", cursor: "pointer", fontSize: 14, fontWeight: 800, ...font }}>✕</button>
-                      </div>
-                    );
                   });
                 })()}
               </div>
@@ -4717,7 +4748,9 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                 </tbody>
               </table>
               {(() => {
-                const ministries = (sheetEv.ministries || []).filter((b) => !b.hideInPrint); // "Show this card on the print sheet" unticked = left out
+                // a ministry with sets that programs already list under themselves (e.g. each Praise and Worship) is not repeated at the bottom
+                const setsShownInPrograms = (b) => (parseInt(b.songs, 10) || 0) >= 2 && (sheetEv.rows || []).some((r) => r.programSet && (r.programSetTeam ? r.programSetTeam === b.teamId : isWorshipTeam({ id: b.teamId, name: b.title })));
+                const ministries = (sheetEv.ministries || []).filter((b) => !b.hideInPrint && !setsShownInPrograms(b)); // "Show this card on the print sheet" unticked = left out
                 const renderMinistry = (block) => (
                   <div key={block.id} style={{ marginBottom: 14 }}>
                     <div style={styles.sheetSectionHead}>{(block.title || "").toUpperCase()}</div>
