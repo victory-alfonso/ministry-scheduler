@@ -2549,12 +2549,16 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [seriesCal, setSeriesCal] = useState(null); // repeat calendar: { srcId, year, month, selected }
   const [programModal, setProgramModal] = useState(null); // "+ Program" popup (add / edit one program with its role/task rows)
   const [programPicker, setProgramPicker] = useState(null); // "+ Program" quick-pick card: { phase }
+  const [ministryPicker, setMinistryPicker] = useState(null); // "+ Ministry" card: { checked: [teamId...], pane }
+  const [ministryModal, setMinistryModal] = useState(null); // "Edit <ministry>" form: { blockId, teamId, title, roleIds, hideInPrint, pane }
+  const [minDrag, setMinDrag] = useState(null); // drag-to-order inside the ministry card: { id, overId, after }
+  const minDragRef = useRef(null);
   const [confirmDlg, setConfirmDlg] = useState(null); // in-app message box (replaces the browser's confirm/alert): { title, message, confirmLabel, cancelLabel, danger, hideCancel, onConfirm }
   const askConfirm = (opts) => setConfirmDlg(opts);
   const [dragProg, setDragProg] = useState(null); // drag-to-reorder of programs: { phase, id, overId, after }
   const dragProgRef = useRef(null);
   const [vw, setVw] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
-  const pickerOpen = !!programPicker || !!programModal;
+  const pickerOpen = !!programPicker || !!programModal || !!ministryPicker || !!ministryModal;
   useEffect(() => {
     if (!pickerOpen) return undefined;
     const onResize = () => setVw(window.innerWidth);
@@ -2571,11 +2575,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [programPicker]);
   useEffect(() => {
-    if (mode !== "detail" || programModal || programPicker) return;
+    if (mode !== "detail" || programModal || programPicker || ministryPicker || ministryModal) return;
     const onKey = (e) => { if (e.key === "Escape") setMode("list"); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [mode, programModal, programPicker]);
+  }, [mode, programModal, programPicker, ministryPicker, ministryModal]);
   // Event sheet print: if the sheet is taller/wider than one page, shrink it to fit a single page right
   // before printing (Print button and Ctrl+P both fire these events), then restore full size afterward.
   const eventSheetRef = useRef(null);
@@ -3491,7 +3495,11 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
               )}
               {canEdit ? (
                 <div>
-                  <div style={rightLabel}>Ministries</div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                    <div style={rightLabel}>Ministries</div>
+                    <button onClick={() => setMinistryPicker({ checked: ministryPresetState(ev).checked })} style={{ ...styles.smallBtn, background: "var(--bA9782F)" }}>+ Ministry</button>
+                  </div>
+                  {(ev.ministries || []).length === 0 && <div style={{ opacity: 0.75, fontSize: 12.5, padding: "2px 2px 8px" }}>No ministries yet. Tap + Ministry to add one.</div>}
                   {(ev.ministries || []).map((block) => {
                     const team = teams.find((t) => t.id === block.teamId);
                     return (
@@ -3581,10 +3589,6 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
                       </div>
                     );
                   })}
-                  <select value="" onChange={(e) => e.target.value && addMinistry(e.target.value)} style={{ ...dInput, maxWidth: 260 }}>
-                    <option value="" style={{ background: "#1F3864" }}>+ Add ministry…</option>
-                    {teams.filter((t) => !(ev.ministries || []).some((b) => b.teamId === t.id)).map((t) => <option key={t.id} value={t.id} style={{ background: "#1F3864" }}>{t.name}</option>)}
-                  </select>
 
                   <div style={rightLabel}>Announcements (optional)</div>
                   <textarea value={ev.announcements || ""} onChange={(e) => setField("announcements", e.target.value)} rows={3}
@@ -3676,6 +3680,277 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   }));
   const addCustomRole = (block) => updateMinistry(block.id, (b) => ({ ...b, roles: [...(b.roles || []), { id: uid(), roleId: null, label: "", value: "" }] }));
   const removeMinistryRole = (block, roleRowId) => updateMinistry(block.id, (b) => ({ ...b, roles: (b.roles || []).filter((r) => r.id !== roleRowId) }));
+
+
+  // ---- "+ Ministry": same idea as "+ Program" (tick, drag the order, Save) with the print preview beside it ----
+  const ministryPresetState = (e) => {
+    const seen = new Set();
+    const checked = [];
+    (e.ministries || []).forEach((b) => { if (teams.some((t) => t.id === b.teamId) && !seen.has(b.teamId)) { seen.add(b.teamId); checked.push(b.teamId); } });
+    return { checked };
+  };
+  // the event once these ministries (in this order) are ticked: unticked ones go, new ones get a block with all their roles
+  const ministryPickResult = (e, finalIds) => {
+    const list = e.ministries || [];
+    const out = [];
+    const used = new Set();
+    finalIds.forEach((id) => {
+      const team = teams.find((t) => t.id === id);
+      if (!team || used.has(id)) return;
+      used.add(id);
+      out.push(list.find((b) => b.teamId === id) || { id: uid(), teamId: id, title: team.name, roles: (team.roles || []).map((r) => ({ id: uid(), roleId: r.id, label: r.name, value: "" })) });
+    });
+    const kept = new Set(out.map((b) => b.id));
+    list.forEach((b) => {
+      if (kept.has(b.id)) return;
+      if (!teams.some((t) => t.id === b.teamId) || finalIds.includes(b.teamId)) out.push(b);
+    });
+    return { ...e, ministries: out };
+  };
+  // the event once the "Edit <ministry>" form is saved (also used for its live preview)
+  const ministryFormResult = (e, f) => {
+    const team = teams.find((t) => t.id === f.teamId);
+    if (!team) return e;
+    const list = e.ministries || [];
+    const existing = f.blockId ? list.find((b) => b.id === f.blockId) : null;
+    let roles = existing ? existing.roles || [] : [];
+    (team.roles || []).forEach((tr) => {
+      const has = roles.some((r) => r.roleId === tr.id);
+      const want = f.roleIds.includes(tr.id);
+      if (want && !has) roles = [...roles, { id: uid(), roleId: tr.id, label: tr.name, value: "" }];
+      if (!want && has) roles = roles.filter((r) => r.roleId !== tr.id);
+    });
+    let block = existing ? { ...existing, title: f.title, hideInPrint: !!f.hideInPrint, roles } : { id: uid(), teamId: f.teamId, title: f.title, hideInPrint: !!f.hideInPrint, roles };
+    if (parseInt(block.songs, 10) > 0) block = reconcileSongRoles(block, team);
+    return { ...e, ministries: existing ? list.map((b) => (b.id === existing.id ? block : b)) : [...list, block] };
+  };
+  const ministryRemoved = (finalIds) => ministryPresetState(openEvent).checked.filter((id) => !finalIds.includes(id)).map((id) => (teams.find((t) => t.id === id) || {}).name || "ministry");
+  const withMinistryRemovalCheck = (finalIds, proceed) => {
+    const removed = ministryRemoved(finalIds);
+    const go = () => { updateEvent(openId, (e) => ministryPickResult(e, finalIds)); proceed(); };
+    if (!removed.length) { go(); return; }
+    askConfirm({ title: "Remove ministries?", message: `This will remove ${removed.join(", ")} and their roles.`, confirmLabel: "Remove", danger: true, onConfirm: go });
+  };
+  const saveMinistryPicker = () => {
+    const list = (ministryPicker && ministryPicker.checked) || [];
+    const removed = ministryRemoved(list);
+    askConfirm({
+      title: "Save these changes?",
+      message: removed.length ? `This will also remove ${removed.join(", ")} and their roles.` : "The ministries you ticked will be added to this event.",
+      confirmLabel: "Save", danger: removed.length > 0,
+      onConfirm: () => { updateEvent(openId, (e) => ministryPickResult(e, list)); setMinistryPicker(null); },
+    });
+  };
+  const cancelMinistryPicker = () => {
+    askConfirm({ title: "Close without saving?", message: "Your changes here will be discarded.", confirmLabel: "Discard", cancelLabel: "Keep editing", danger: true, onConfirm: () => setMinistryPicker(null) });
+  };
+  const openCheckedMinistry = (teamId) => {
+    const list = (ministryPicker && ministryPicker.checked) || [];
+    const team = teams.find((t) => t.id === teamId);
+    if (!team) return;
+    const block = (openEvent.ministries || []).find((b) => b.teamId === teamId);
+    const form = {
+      blockId: block ? block.id : null, teamId,
+      title: block ? block.title || team.name : team.name,
+      roleIds: block ? Array.from(new Set((block.roles || []).filter((r) => r.roleId).map((r) => r.roleId))) : (team.roles || []).map((r) => r.id),
+      hideInPrint: !!(block && block.hideInPrint), pane: "edit",
+    };
+    withMinistryRemovalCheck(block ? list : list.filter((id) => id !== teamId), () => { setMinistryPicker(null); setMinistryModal(form); });
+  };
+  const backToMinistryPicker = (extraTeamId) => {
+    const checked = ministryPresetState(openEvent).checked.slice();
+    if (extraTeamId && !checked.includes(extraTeamId)) checked.push(extraTeamId);
+    setMinistryPicker({ checked });
+  };
+  const cancelMinistryModal = () => { setMinistryModal(null); backToMinistryPicker(null); };
+  const saveMinistryModal = () => {
+    const f = ministryModal;
+    if (!f) return;
+    updateEvent(openId, (e) => ministryFormResult(e, f));
+    setMinistryModal(null);
+    backToMinistryPicker(f.teamId);
+  };
+  const startMinDrag = (ev, id) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    minDragRef.current = { id, overId: null, after: false };
+    setMinDrag(minDragRef.current);
+    const move = (e2) => {
+      const el = document.elementFromPoint(e2.clientX, e2.clientY);
+      const item = el && el.closest ? el.closest("[data-minrow]") : null;
+      if (!item) return;
+      const r = item.getBoundingClientRect();
+      minDragRef.current = { id, overId: item.getAttribute("data-minrow"), after: e2.clientY > r.top + r.height / 2 };
+      setMinDrag(minDragRef.current);
+    };
+    const end = (e2) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", end);
+      const d = minDragRef.current;
+      minDragRef.current = null;
+      setMinDrag(null);
+      if (!(e2 && e2.type === "pointerup" && d && d.overId && d.overId !== d.id)) return;
+      setMinistryPicker((cur) => {
+        if (!cur) return cur;
+        const list = cur.checked.filter((x) => x !== d.id);
+        const to = list.indexOf(d.overId);
+        if (to < 0) return cur;
+        list.splice(d.after ? to + 1 : to, 0, d.id);
+        return { ...cur, checked: list };
+      });
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+  };
+  const renderMinistryPicker = () => {
+    const checked = ministryPicker.checked || [];
+    const toggle = (id) => setMinistryPicker((cur) => (cur ? { ...cur, checked: cur.checked.includes(id) ? cur.checked.filter((x) => x !== id) : [...cur.checked, id] } : cur));
+    const BLUE = "#1B4FB8", NAVY = "#10285C";
+    const font = { fontFamily: "system-ui, sans-serif" };
+    const wide = vw >= 800;
+    const pane = ministryPicker.pane || "pick";
+    const showPick = wide || pane === "pick";
+    const showPrev = wide || pane === "preview";
+    const tabs = wide ? null : (
+      <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+        {[["pick", "Ministries"], ["preview", "Print preview"]].map(([id, label]) => (
+          <button key={id} onClick={() => setMinistryPicker((cur) => (cur ? { ...cur, pane: id } : cur))}
+            style={{ flex: 1, padding: "8px 10px", borderRadius: 20, border: `1px solid ${BLUE}`, background: pane === id ? BLUE : "#FFFFFF", color: pane === id ? "#FFFFFF" : BLUE, cursor: "pointer", fontSize: 12.5, fontWeight: 700, ...font }}>{label}</button>
+        ))}
+      </div>
+    );
+    const ordered = [...checked.map((id) => teams.find((t) => t.id === id)).filter(Boolean), ...teams.filter((t) => !checked.includes(t.id))];
+    const previewFooter = wide ? null : (
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 12, marginTop: 14, borderTop: "1px solid rgba(16,40,92,0.12)" }}>
+        <button onClick={cancelMinistryPicker} style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Cancel</button>
+        <button onClick={saveMinistryPicker} style={{ padding: "9px 22px", borderRadius: 9, border: "none", background: "linear-gradient(180deg, #2A63D6 0%, #1B4FB8 100%)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Save</button>
+      </div>
+    );
+    return ReactDOM.createPortal(
+      <div className="no-print" style={{ ...styles.modalOverlay, gap: 16 }}>
+        {showPick && (
+          <div style={{ ...styles.modalCard, flex: "1 1 0", minWidth: 0, maxWidth: 520, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC" }}>
+            {tabs}
+            <div style={styles.modalIconRow}>
+              <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
+              <div style={styles.modalTitle}>Choose a ministry</div>
+            </div>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#E3ECFA", border: "1px solid #C9D9F5", borderRadius: 12, padding: "11px 13px", marginBottom: 16, ...font }}>
+              <span style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: "50%", background: BLUE, color: "#FFFFFF", fontSize: 13, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Georgia, serif", fontStyle: "italic" }}>i</span>
+              <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#1E3A6E" }}>Tick the ministries you need and drag the dots to set their order, then press <b>Save</b>. Tap a ticked ministry to open and set it up.</div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+              <span style={{ width: 4, height: 18, borderRadius: 2, background: BLUE, flex: "0 0 auto" }} />
+              <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase", color: NAVY, ...font }}>Ministries</span>
+              <span style={{ flex: 1, height: 1, background: "rgba(16,40,92,0.18)" }} />
+            </div>
+            {teams.length === 0 && <div style={{ fontSize: 13, color: "#3C4660", padding: "8px 2px 14px", ...font }}>No ministries yet. Add teams in “Manage teams” first.</div>}
+            <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 16 }}>
+              {ordered.map((t) => {
+                const on = checked.includes(t.id);
+                const num = on ? checked.indexOf(t.id) + 1 : 0;
+                const over = minDrag && minDrag.overId === t.id && minDrag.id !== t.id;
+                return (
+                  <div key={t.id} data-minrow={on ? t.id : undefined}
+                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px", borderRadius: 11, minHeight: 38, boxSizing: "border-box",
+                      background: on ? "#FFFFFF" : "transparent", border: on ? "1px solid #DCE4F2" : "1px dashed rgba(16,40,92,0.25)",
+                      boxShadow: over ? (minDrag.after ? "0 4px 0 0 #F2C265" : "0 -4px 0 0 #F2C265") : (on ? "0 1px 3px rgba(16,40,92,0.10)" : "none"),
+                      opacity: minDrag && minDrag.id === t.id ? 0.4 : 1 }}>
+                    <input type="checkbox" checked={on} onChange={() => toggle(t.id)} style={{ width: 20, height: 20, flex: "0 0 auto", cursor: "pointer", accentColor: BLUE, margin: 0 }} aria-label={`Select ${t.name}`} />
+                    {on ? (
+                      <span role="button" aria-label="Drag to reorder" title="Drag to reorder" onPointerDown={(e) => startMinDrag(e, t.id)} onClick={(e) => e.stopPropagation()}
+                        style={{ cursor: "grab", touchAction: "none", userSelect: "none", flex: "0 0 auto", padding: "6px 3px", display: "flex" }}>
+                        <svg width="12" height="18" viewBox="0 0 12 18" fill="#8793AB" aria-hidden="true">{[3, 9, 15].map((y) => [3, 9].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.7" />))}</svg>
+                      </span>
+                    ) : <span style={{ width: 18, flex: "0 0 auto" }} />}
+                    {on ? (
+                      <button onClick={() => openCheckedMinistry(t.id)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: NAVY, ...font }}>
+                        <span style={{ flex: "0 0 auto", minWidth: 30, height: 24, padding: "0 8px", boxSizing: "border-box", borderRadius: 12, background: NAVY, color: "#FFFFFF", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{num}.</span>
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{t.name}</span>
+                        <span style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: "50%", background: "#E3ECFA", color: BLUE, display: "flex", alignItems: "center", justifyContent: "center" }}><ProgramIcon name="HUDDLE" /></span>
+                      </button>
+                    ) : (
+                      <div onClick={() => toggle(t.id)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, cursor: "pointer", color: NAVY, opacity: 0.5, ...font }}>
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.2 }}>{t.name}</span>
+                        <span style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: "50%", background: "#E3ECFA", color: BLUE, display: "flex", alignItems: "center", justifyContent: "center" }}><ProgramIcon name="HUDDLE" /></span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 12, borderTop: "1px solid rgba(16,40,92,0.12)" }}>
+              <button onClick={cancelMinistryPicker} style={{ padding: "9px 18px", borderRadius: 9, border: "none", background: "#D9DEE8", color: NAVY, cursor: "pointer", fontSize: 13, fontWeight: 700, ...font }}>Cancel</button>
+              <button onClick={saveMinistryPicker} style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 20px", borderRadius: 9, border: "none", background: "linear-gradient(180deg, #2A63D6 0%, #1B4FB8 100%)", color: "#FFFFFF", cursor: "pointer", fontSize: 13, fontWeight: 700, boxShadow: "0 2px 6px rgba(27,79,184,0.4)", ...font }}>Save</button>
+            </div>
+          </div>
+        )}
+        {showPrev && renderPreviewCard(ministryPickResult(openEvent, checked), tabs, previewFooter)}
+      </div>,
+      document.body
+    );
+  };
+  const renderMinistryModal = () => {
+    const f = ministryModal;
+    const team = teams.find((t) => t.id === f.teamId);
+    const BLUE = "#1B4FB8";
+    const lbl = { fontSize: 12, fontWeight: 700, color: "var(--t6B6B6B)", marginBottom: 3 };
+    const setF = (field, value) => setMinistryModal((cur) => (cur ? { ...cur, [field]: value } : cur));
+    const wide = vw >= 800;
+    const pane = f.pane || "edit";
+    const showEdit = wide || pane === "edit";
+    const showPrev = wide || pane === "preview";
+    const tabs = wide ? null : (
+      <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+        {[["edit", "Edit ministry"], ["preview", "Print preview"]].map(([id, label]) => (
+          <button key={id} onClick={() => setF("pane", id)}
+            style={{ flex: 1, padding: "8px 10px", borderRadius: 20, border: `1px solid ${BLUE}`, background: pane === id ? BLUE : "#FFFFFF", color: pane === id ? "#FFFFFF" : BLUE, cursor: "pointer", fontSize: 12.5, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>{label}</button>
+        ))}
+      </div>
+    );
+    const actions = (
+      <div style={{ ...styles.modalActions, marginTop: 14 }}>
+        <button onClick={cancelMinistryModal} style={styles.modalCancelBtn}>Cancel</button>
+        <button onClick={saveMinistryModal} style={{ ...styles.smallBtn, padding: "9px 18px" }}>Save</button>
+      </div>
+    );
+    return ReactDOM.createPortal(
+      <div className="no-print" style={{ ...styles.modalOverlay, gap: 16 }}>
+        {showEdit && (
+          <div style={{ ...styles.modalCard, flex: "1 1 0", minWidth: 0, maxWidth: 520, maxHeight: "90vh", overflowY: "auto" }}>
+            {tabs}
+            <div style={styles.modalIconRow}>
+              <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
+              <div style={styles.modalTitle}>{norm(f.title) ? `Edit ${norm(f.title)}` : "Edit ministry"}</div>
+            </div>
+            <div style={lbl}>Ministry name on the sheet</div>
+            <input value={f.title} onChange={(e) => setF("title", e.target.value)} style={{ ...styles.roleEditInput, width: "100%", boxSizing: "border-box", fontWeight: 700, marginBottom: 14 }} />
+            <div style={lbl}>Roles shown for this event</div>
+            {team && (team.roles || []).length > 0 ? (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
+                {team.roles.map((tr) => (
+                  <label key={tr.id} style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                    <input type="checkbox" checked={f.roleIds.includes(tr.id)} onChange={() => setF("roleIds", f.roleIds.includes(tr.id) ? f.roleIds.filter((x) => x !== tr.id) : [...f.roleIds, tr.id])} />
+                    {tr.name}
+                  </label>
+                ))}
+              </div>
+            ) : <div style={{ fontSize: 12.5, opacity: 0.7, marginBottom: 14 }}>This team has no roles yet.</div>}
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", marginBottom: 6 }}>
+              <input type="checkbox" checked={!f.hideInPrint} onChange={(e) => setF("hideInPrint", !e.target.checked)} />
+              Show this card on the print sheet
+            </label>
+            <div style={{ fontSize: 11.5, opacity: 0.65, marginBottom: 4 }}>Names, sets and extra roles are still set in the ministry card on the event page.</div>
+            {wide && actions}
+          </div>
+        )}
+        {showPrev && renderPreviewCard(ministryFormResult(openEvent, f), tabs, wide ? null : actions)}
+      </div>,
+      document.body
+    );
+  };
 
   const createEvent = () => {
     const created = blankEvent();
@@ -4500,6 +4775,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       {mode === "detail" && openEvent && renderEventDetail()}
       {programPicker && renderProgramPicker()}
       {programModal && renderProgramModal()}
+      {ministryPicker && renderMinistryPicker()}
+      {ministryModal && renderMinistryModal()}
       {confirmDlg && renderConfirmDlg()}
       {repeatConfirm && mode === "detail" && openEvent && renderRepeatConfirm()}
       {seriesCal && renderSeriesCalendar()}
