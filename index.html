@@ -3020,8 +3020,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const toggleChecked = (name) => setProgramPicker((cur) => cur ? { ...cur, checked: (cur.checked || []).includes(name) ? (cur.checked || []).filter((n) => n !== name) : [...(cur.checked || []), name] } : cur);
     const BLUE = "#1B4FB8", NAVY = "#10285C";
     const font = { fontFamily: "system-ui, sans-serif" };
-    // wide screen: picker and print preview side by side; small screen: one at a time with tabs
-    const wide = vw >= 1100;
+    // when the screen is wide enough the two cards split it side by side; only on a really small screen one shows at a time with tabs
+    const wide = vw >= 800;
     const pane = programPicker.pane || "pick";
     const showPick = wide || pane === "pick";
     const showPrev = wide || pane === "preview";
@@ -3036,7 +3036,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     return ReactDOM.createPortal(
       <div className="no-print" style={{ ...styles.modalOverlay, gap: 16 }}>
         {showPick && (
-        <div style={{ ...styles.modalCard, flex: "0 1 520px", minWidth: 0, maxWidth: 520, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC" }}>
+        <div style={{ ...styles.modalCard, flex: "1 1 0", minWidth: 0, maxWidth: 520, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC" }}>
           {tabs}
           <div style={styles.modalIconRow}>
             <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
