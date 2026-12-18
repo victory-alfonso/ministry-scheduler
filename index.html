@@ -2886,6 +2886,28 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const preset = presetTasks(name);
     return { ...cur, tasks: preset ? preset.map((p) => ({ ...blankTask(), ...p, auto: true })) : [blankTask()] };
   };
+  // Repair HUDDLE lines that an earlier version linked by role id: "Program Flow Recap" sat on the role that has id "flow" and
+  // "Word of Encouragement" on id "encouragement", which in a saved Manage Teams setup can be differently named roles (e.g. "Admin").
+  // They are moved to the role with the right NAME (or unlinked when there is none). Runs only for people who can edit events.
+  const huddleFix = (row) => {
+    const t = normKey(row.task);
+    const wrongKey = t === "program flow recap" ? eventRoleKey("admin", "flow") : t === "word of encouragement" ? eventRoleKey("admin", "encouragement") : "";
+    if (!wrongKey || row.linkedRole !== wrongKey) return null;
+    const names = t === "program flow recap" ? ["program flow"] : ["word of encouragement", "encouragement"];
+    const [tid, rid] = splitRoleKey(wrongKey);
+    const tm = (config.teams || []).find((x) => x.id === tid);
+    const rl = tm && (tm.roles || []).find((x) => x.id === rid);
+    if (!rl || names.map(compactKey).includes(compactKey(rl.name))) return null;
+    return roleKeyByName(names);
+  };
+  useEffect(() => {
+    if (!canEdit) return;
+    const evs = config.events || [];
+    const hit = evs.some((e) => (e.rows || []).some((r) => huddleFix(r) !== null));
+    if (!hit) return;
+    updateConfigRaw((prev) => ({ ...prev, events: (prev.events || []).map((e) => ({ ...e, rows: (e.rows || []).map((r) => { const k = huddleFix(r); return k === null ? r : { ...r, linkedRole: k }; }) })) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.events, config.teams, canEdit]);
   // rows of a brand-new program added from the "+ Program" card
   const newProgramRows = (phase, name) => (presetTasks(name) || [{}]).map((p, i) => {
     const tm = i === 0 ? defaultProgramTiming(name, openEvent && openEvent.startTime, eventHasCommunion(openEvent)) : { duration: "", startAt: "", autoStart: false, autoDuration: false };
