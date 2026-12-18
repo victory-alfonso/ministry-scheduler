@@ -2777,25 +2777,66 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     return team && role ? { team: team.name, role: role.name } : null;
   };
   const blankTask = () => ({ id: uid(), task: "", linkedRole: "", fixedText: "" });
-  // a program named like a ministry role (e.g. CALL TO WORSHIP = Service Lead — Call to Worship) is linked to that role automatically
-  const autoRoleKey = (programName) => {
-    // programs whose name differs from the role that runs them (TRANSITION / ANNOUNCEMENT are done by Service Lead's Program Flow)
-    const ALIAS = { "transition": "program flow", "announcement": "program flow" };
-    const k0 = normKey(programName);
-    const k = ALIAS[k0] || k0;
-    if (!k) return "";
-    for (const tm of (config.teams || [])) {
-      const r = (tm.roles || []).find((x) => normKey(x.name) === k);
-      if (r) return eventRoleKey(tm.id, r.id);
+  // ---- ready-made Role/Task lines for a program ----
+  // A program named like a ministry role (CALL TO WORSHIP, 3-2-1, GIVING, WORD, MINISTRY TIME, BENEDICTION ...) is linked to that
+  // role (Service Lead first). TRANSITION / ANNOUNCEMENT use Service Lead's Transition/Announcement role. Some programs come with
+  // their usual lines (CALL TIME, HUDDLE, PRE-SERVICE PREPARATION, CELEBRATION SONG = plain text "WORSHIP TEAM").
+  const compactKey = (s) => normKey(s).replace(/\s+/g, "");
+  const roleKeyByName = (names) => {
+    const teams = [...(config.teams || [])].sort((a, b) => (b.id === "admin") - (a.id === "admin"));
+    for (const nm of names) {
+      const w = compactKey(nm);
+      if (!w) continue;
+      for (const tm of teams) {
+        const r = (tm.roles || []).find((x) => compactKey(x.name) === w);
+        if (r) return eventRoleKey(tm.id, r.id);
+      }
     }
     return "";
   };
-  // fills the first Role/Task of a NEW program with the matching role (and drops an earlier automatic link that no longer matches)
+  const roleKeyById = (teamId, roleId) => {
+    const tm = (config.teams || []).find((t) => t.id === teamId);
+    return tm && (tm.roles || []).some((r) => r.id === roleId) ? eventRoleKey(teamId, roleId) : "";
+  };
+  const presetTasks = (programName) => {
+    const nm = normKey(programName);
+    if (!nm) return null;
+    switch (nm) {
+      case "call time": return [
+        { task: "SET UP CHAIRS AND TABLES", linkedRole: "", fixedText: "ALL AVAILABLE USHERS" },
+        { task: "WORSHIP TEAM PRACTICE", linkedRole: "", fixedText: "WORSHIP TEAM" },
+      ];
+      case "huddle": return [
+        { task: "PROGRAM FLOW RECAP", linkedRole: roleKeyById("admin", "flow"), fixedText: "" },
+        { task: "WORD OF ENCOURAGEMENT", linkedRole: roleKeyById("admin", "encouragement"), fixedText: "" },
+        { task: "TEAM JESUS PRAYER", linkedRole: roleKeyById("prayer", "prayer"), fixedText: "" },
+      ];
+      case "pre-service preparation": return [
+        { task: "Play In House Music (Victory Worship)", linkedRole: "", fixedText: "" },
+        { task: "COUNTDOWN", linkedRole: "", fixedText: "" },
+      ];
+      case "celebration song": return [{ task: "", linkedRole: "", fixedText: "WORSHIP TEAM" }];
+      case "transition": case "announcement":
+        return [{ task: "", linkedRole: roleKeyByName(["transition/announcement", nm]) || roleKeyById("admin", "flow"), fixedText: "" }];
+      default: {
+        const key = roleKeyByName([programName]);
+        return key ? [{ task: "", linkedRole: key, fixedText: "" }] : null;
+      }
+    }
+  };
+  // fills the Role/Task lines of a NEW program (only while they are still empty or still the automatic ones)
   const withAutoRole = (cur, name) => {
     if (!cur || cur.rowIds) return cur;
-    const key = autoRoleKey(name);
-    return { ...cur, tasks: cur.tasks.map((t, i) => (i === 0 && (t.auto || !t.linkedRole) ? { ...t, linkedRole: key, auto: !!key } : t)) };
+    const untouched = cur.tasks.every((t) => t.auto || (!norm(t.task) && !t.linkedRole && !norm(t.fixedText)));
+    if (!untouched) return cur;
+    const preset = presetTasks(name);
+    return { ...cur, tasks: preset ? preset.map((p) => ({ ...blankTask(), ...p, auto: true })) : [blankTask()] };
   };
+  // rows of a brand-new program added from the "+ Program" card
+  const newProgramRows = (phase, name) => (presetTasks(name) || [{}]).map((p, i) => ({
+    id: uid(), phase, task: p.task || "", linkedRole: p.linkedRole || "", fixedText: p.fixedText || "", duration: "", startAt: "",
+    program: i === 0 ? name : "", programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "",
+  }));
   const openProgramModal = (phaseId, group) => {
     const first = group && group[0];
     setProgramModal({
@@ -2811,7 +2852,15 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       programSubRoles: first ? first.programSubRoles || [] : [],
       programSet: first ? first.programSet || 0 : 0,
       programSetTeam: first ? first.programSetTeam || "" : "",
-      tasks: group ? group.map((r) => ({ id: r.id, task: r.task || "", linkedRole: r.linkedRole || "", fixedText: r.fixedText || "", mergeVolAbove: !!r.mergeVolAbove })) : [blankTask()],
+      tasks: (() => {
+        let tasks = group ? group.map((r) => ({ id: r.id, task: r.task || "", linkedRole: r.linkedRole || "", fixedText: r.fixedText || "", mergeVolAbove: !!r.mergeVolAbove })) : [blankTask()];
+        // an existing program with nothing in it yet (e.g. HUDDLE) gets its usual lines (not saved until Save is pressed)
+        if (group && first && norm(first.program) && !(first.programSubRoles || []).length && tasks.every((t) => !norm(t.task) && !t.linkedRole && !norm(t.fixedText))) {
+          const preset = presetTasks(first.program);
+          if (preset) tasks = preset.map((p, i) => ({ ...blankTask(), ...p, id: tasks[i] ? tasks[i].id : uid(), auto: true }));
+        }
+        return tasks;
+      })(),
     });
   };
   // "Start at" has to agree with "When": Before = earlier than the service start, During = from the start on, After = once the service has ended
@@ -2989,7 +3038,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         const managedIds = new Set(groups.filter((g) => keyById[g[0].id] !== undefined).map((g) => g[0].id));
         const current = groups.filter((g) => managedIds.has(g[0].id)).map((g) => keyById[g[0].id]);
         if (want.join("|") === current.join("|")) return; // nothing changed here
-        const wantGroups = want.map((n) => map[n] || [{ id: uid(), phase, task: "", linkedRole: "", fixedText: "", duration: "", startAt: "", program: n, programNote: "", programSubRoles: [], programSet: 0, programSetTeam: "" }].map((r) => (r.program && !r.linkedRole ? { ...r, linkedRole: autoRoleKey(r.program) } : r)));
+        const wantGroups = want.map((n) => map[n] || newProgramRows(phase, n));
         const firstManaged = groups.findIndex((g) => managedIds.has(g[0].id));
         const others = (list) => list.filter((g) => !managedIds.has(g[0].id));
         const before = firstManaged < 0 ? others(groups) : others(groups.slice(0, firstManaged));
@@ -3379,7 +3428,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       tasks: cur.tasks.map((t) => {
         if (t.id !== id) return t;
         const next = { ...t, [field]: value };
-        if (field === "linkedRole") next.auto = false;
+        next.auto = false;
         return next;
       }),
     }));
