@@ -2231,6 +2231,17 @@ function rawEventGroups(rows, phaseId) {
   });
   return groups;
 }
+// A brand-new event starts with one empty row; once programs are added it would show up as a blank line, so empty program groups
+// (no name, no mins, no start, no task/role/text) are dropped.
+function stripEmptyGroups(rows) {
+  const drop = new Set();
+  EVENT_PHASES.forEach((ph) => rawEventGroups(rows, ph.id).forEach((g) => {
+    const f = g[0];
+    if (!norm(f.program) && !norm(f.duration) && !norm(f.startAt)
+      && g.every((r) => !norm(r.task) && !norm(r.linkedRole) && !norm(r.fixedText) && !norm(r.volunteer) && !norm(r.programNote))) g.forEach((r) => drop.add(r.id));
+  }));
+  return drop.size ? rows.filter((r) => !drop.has(r.id)) : rows;
+}
 // Display order of a phase's programs: those with a "Start at" sort by that time (same time keeps the
 // order they were added, so overlaps stay put); a program with no "Start at" stays right after the one above it.
 function eventGroups(event, phaseId) {
@@ -2961,7 +2972,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   };
   // The event as it will be once this program form is saved (also used for the live print preview).
   const programModalResult = (e, m) => {
-      const old = e.rows || [];
+      const old = stripEmptyGroups(e.rows || []);
       const tasks = m.tasks.length ? m.tasks : [blankTask()];
       const built = tasks.map((t, i) => {
         const base = old.find((r) => r.id === t.id) || {};
@@ -3108,7 +3119,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   // Apply the picker's ticks to the event: ticked = present (in the picker's order), unticked = removed.
   const pickerResult = (e, finalChecked) => {
     {
-      let rows = e.rows || [];
+      let rows = stripEmptyGroups(e.rows || []);
       PROGRAM_PRESET_GROUPS.forEach((grp) => {
         const phase = grp.phase;
         const { map } = presetState({ rows });
