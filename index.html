@@ -2554,7 +2554,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
   const [dragProg, setDragProg] = useState(null); // drag-to-reorder of programs: { phase, id, overId, after }
   const dragProgRef = useRef(null);
   const [vw, setVw] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
-  const pickerOpen = !!programPicker;
+  const pickerOpen = !!programPicker || !!programModal;
   useEffect(() => {
     if (!pickerOpen) return undefined;
     const onResize = () => setVw(window.innerWidth);
@@ -2759,11 +2759,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     if (m.phase === "after" && t < (e !== null ? e : s)) return { fit, text: `${at} is before the service ends${e !== null ? ` (${clockLabel(eventEndTime(openEvent))})` : ""}.`, fixLabel: phaseLabel(fit) };
     return null;
   };
-  const saveProgramModal = () => {
-    const m = programModal;
-    if (!m) return;
-    if (programPhaseIssue(m)) return;
-    updateEvent(openId, (e) => {
+  // The event as it will be once this program form is saved (also used for the live print preview).
+  const programModalResult = (e, m) => {
       const old = e.rows || [];
       const tasks = m.tasks.length ? m.tasks : [blankTask()];
       const built = tasks.map((t, i) => {
@@ -2789,7 +2786,12 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         if (target) insertAt = rest.findIndex((r) => r.id === target[target.length - 1].id) + 1;
       }
       return { ...e, rows: [...rest.slice(0, insertAt), ...built, ...rest.slice(insertAt)] };
-    });
+  };
+  const saveProgramModal = () => {
+    const m = programModal;
+    if (!m) return;
+    if (programPhaseIssue(m)) return;
+    updateEvent(openId, (e) => programModalResult(e, m));
     setProgramModal(null);
     if (m.fromPicker) {
       // opened from the "+ Program" card: go back to it, with this program ticked
@@ -3151,6 +3153,20 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const mins = parseInt(m.duration, 10) > 0 ? parseInt(m.duration, 10) : 0;
     return { start, end: sm !== null && mins ? minutesToClock(sm + mins) : "" };
   };
+  const renderPreviewCard = (draftEv, tabsEl, footerEl) => (
+    <div style={{ ...styles.modalCard, flex: "1 1 0", minWidth: 0, maxWidth: 760, maxHeight: "90vh", overflowY: "auto", background: "#F4F7FC", padding: "22px 22px 20px" }}>
+      {tabsEl}
+      <div style={styles.modalIconRow}>
+        <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>🖨</div>
+        <div style={styles.modalTitle}>Print preview</div>
+      </div>
+      <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "#3C4660", marginBottom: 12, fontFamily: "system-ui, sans-serif" }}>Updates as you edit. Nothing is saved until you press Save.</div>
+      <div style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 6px 18px rgba(16,40,92,0.25)", border: "1px solid #DCE4F2" }}>
+        <SheetPreviewScaler>{renderEventSheet(null, draftEv)}</SheetPreviewScaler>
+      </div>
+      {footerEl}
+    </div>
+  );
   const renderProgramModal = () => {
     const m = programModal;
     const setM = (field, value) => setProgramModal((cur) => ({ ...cur, [field]: value }));
@@ -3165,9 +3181,31 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
     const removeTask = (id) => setProgramModal((cur) => ({ ...cur, tasks: cur.tasks.filter((t) => t.id !== id) }));
     const addTask = () => setProgramModal((cur) => ({ ...cur, tasks: [...cur.tasks, blankTask()] }));
     const lbl = { fontSize: 12, fontWeight: 700, color: "var(--t6B6B6B)", marginBottom: 3 };
+    // the print preview stays beside this form (or behind a tab on a really small screen)
+    const BLUE = "#1B4FB8";
+    const wide = vw >= 800;
+    const pane = m.pane || "edit";
+    const showEdit = wide || pane === "edit";
+    const showPrev = wide || pane === "preview";
+    const tabs = wide ? null : (
+      <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+        {[["edit", "Edit program"], ["preview", "Print preview"]].map(([id, label]) => (
+          <button key={id} onClick={() => setProgramModal((cur) => (cur ? { ...cur, pane: id } : cur))}
+            style={{ flex: 1, padding: "8px 10px", borderRadius: 20, border: `1px solid ${BLUE}`, background: pane === id ? BLUE : "#FFFFFF", color: pane === id ? "#FFFFFF" : BLUE, cursor: "pointer", fontSize: 12.5, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>{label}</button>
+        ))}
+      </div>
+    );
+    const previewFooter = wide ? null : (
+      <div style={{ ...styles.modalActions, marginTop: 14 }}>
+        <button onClick={cancelProgramModal} style={styles.modalCancelBtn}>Cancel</button>
+        <button onClick={saveProgramModal} disabled={!!programPhaseIssue(m)} style={{ ...styles.smallBtn, padding: "9px 18px", ...(programPhaseIssue(m) ? { opacity: 0.45, cursor: "not-allowed" } : null) }}>Save</button>
+      </div>
+    );
     return ReactDOM.createPortal(
-      <div className="no-print" style={styles.modalOverlay} onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setProgramModal(null); }}>
-        <div style={{ ...styles.modalCard, maxWidth: 580, maxHeight: "90vh", overflowY: "auto" }}>
+      <div className="no-print" style={{ ...styles.modalOverlay, gap: 16 }} onMouseDown={(ev) => { if (!m.fromPicker && ev.target === ev.currentTarget) setProgramModal(null); }}>
+        {showEdit && (
+        <div style={{ ...styles.modalCard, flex: "1 1 0", minWidth: 0, maxWidth: 580, maxHeight: "90vh", overflowY: "auto" }}>
+          {tabs}
           <div style={styles.modalIconRow}>
             <div style={{ ...styles.modalIconBadge, background: "var(--b1F3864)" }}>＋</div>
             <div style={styles.modalTitle}>{norm(m.program) ? `Edit ${norm(m.program)}` : (m.rowIds ? "Edit program" : "Add program")}</div>
@@ -3310,6 +3348,8 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
             <button onClick={saveProgramModal} disabled={!!programPhaseIssue(m)} style={{ ...styles.smallBtn, padding: "9px 18px", ...(programPhaseIssue(m) ? { opacity: 0.45, cursor: "not-allowed" } : {}) }}>Save</button>
           </div>
         </div>
+        )}
+        {showPrev && renderPreviewCard(programModalResult(openEvent, m), tabs, previewFooter)}
       </div>,
       document.body
     );
