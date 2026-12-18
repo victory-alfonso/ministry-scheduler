@@ -2010,7 +2010,7 @@ function SheetPreviewScaler({ children }) {
       const w = inner.offsetWidth, h = inner.offsetHeight, bw = box.clientWidth;
       if (!w || !bw) return;
       const scale = Math.min(1, bw / w);
-      setFit((f) => (Math.abs(f.scale - scale) < 0.001 && f.h !== null && Math.abs(f.h - h * scale) < 1 ? f : { scale, h: h * scale }));
+      setFit((f) => (Math.abs(f.scale - scale) < 0.02 && f.h !== null && Math.abs(f.h - h * scale) < 12 ? f : { scale, h: h * scale }));
     };
     measure();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
@@ -9333,7 +9333,7 @@ const styles = {
   sheetBand: { padding: "4px 8px", background: "var(--bB4C6E7)", color: "var(--t1F3864)", fontWeight: 700, fontSize: 11, border: "1px solid var(--l23211D)", textAlign: "center" },
 
   modalOverlay: { position: "fixed", inset: 0, background: "rgba(20,18,14,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2000000, padding: 20, boxSizing: "border-box" },
-  modalCard: { background: "var(--bFFFFFF)", borderRadius: 16, maxWidth: 420, width: "100%", padding: "26px 26px 22px", boxShadow: "0 25px 50px -12px rgba(20,18,14,0.5)", fontFamily: "system-ui, sans-serif", animation: "popIn 0.14s ease-out" },
+  modalCard: { background: "var(--bFFFFFF)", borderRadius: 16, maxWidth: 420, width: "100%", padding: "26px 26px 22px", boxShadow: "0 25px 50px -12px rgba(20,18,14,0.5)", fontFamily: "system-ui, sans-serif", animation: "popIn 0.14s ease-out", scrollbarGutter: "stable" },
   modalIconRow: { display: "flex", alignItems: "center", gap: 12, marginBottom: 12 },
   modalIconBadge: { width: 34, height: 34, borderRadius: "50%", background: "var(--bE5A430)", color: "#FFFFFF", fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
   modalTitle: { fontSize: 19, fontWeight: 700, color: "var(--t23211D)", fontFamily: "Georgia, serif" },
