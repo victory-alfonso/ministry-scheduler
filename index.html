@@ -169,6 +169,15 @@
 
 
 
+  /* Modal cards: the dim backdrop fades in and the card eases up into place (no sudden flick) */
+  @keyframes modalOverlayIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes modalCardIn {
+    from { opacity: 0; transform: translateY(18px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [style*="modalCardIn"], [style*="modalOverlayIn"] { animation-duration: 0.01ms !important; }
+  }
   @keyframes popIn {
     from { opacity: 0; transform: translateY(-6px) scale(0.97); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -3749,7 +3758,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
       <div className="no-print pane-dark" style={{ ...styles.modalOverlay, zIndex: 1999990 }} onMouseDown={(e) => { if (e.target === e.currentTarget) setMode("list"); }}>
         <div style={{
           width: "min(1000px, 100%)", height: narrow ? "92vh" : "min(86vh, 760px)", borderRadius: 18, overflow: narrow ? "auto" : "hidden",
-          display: narrow ? "block" : "grid", gridTemplateColumns: "300px 1fr", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)",
+          display: narrow ? "block" : "grid", gridTemplateColumns: "300px 1fr", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)", animation: "modalCardIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both",
           border: "1px solid rgba(255,255,255,0.18)", fontFamily: "system-ui, sans-serif", color: "#EAF0FF", background: "#1F3864",
         }}>
           {/* left: the event itself (editable right here when the person can edit) */}
@@ -4445,7 +4454,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
         {repeatOptions && ReactDOM.createPortal(
           <div className="no-print pane-dark" style={{ ...styles.modalOverlay, zIndex: 2000010 }} onMouseDown={(e) => { if (e.target === e.currentTarget) closeRepeat(false); }}>
             <div role="dialog" aria-label="Repeat options" style={{ width: "min(460px, 100%)", maxHeight: "88vh", overflowY: "auto", boxSizing: "border-box", borderRadius: 16, padding: 16,
-              background: "#2A1A38", color: "#EAF0FF", border: "1px solid rgba(255,255,255,0.2)", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)", fontFamily: "system-ui, sans-serif" }}>
+              background: "#2A1A38", color: "#EAF0FF", border: "1px solid rgba(255,255,255,0.2)", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)", animation: "modalCardIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both", fontFamily: "system-ui, sans-serif" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
                 <div style={{ fontSize: 16, fontWeight: 700, color: "#FFFFFF" }}>Repeat</div>
                 <button onClick={() => closeRepeat(false)} aria-label="Close" style={{ background: "transparent", border: "none", color: "#FFFFFF", fontSize: 20, cursor: "pointer", lineHeight: 1, padding: "2px 6px" }}>✕</button>
@@ -4716,7 +4725,7 @@ function EventsView({ config, updateConfig: updateConfigRaw, canEdit }) {
 
     return ReactDOM.createPortal(
       <div className="no-print pane-dark" style={{ ...styles.modalOverlay, zIndex: 2000001 }} onMouseDown={(e) => { if (e.target === e.currentTarget) setSeriesCal(null); }}>
-        <div style={{ width: "min(860px, 100%)", maxHeight: "92vh", overflowY: "auto", borderRadius: 18, border: "1px solid rgba(255,255,255,0.18)", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)", fontFamily: "system-ui, sans-serif", color: "#EAF0FF", background: "linear-gradient(180deg, #2F4E86 0%, #1F3864 100%)", padding: "16px 18px 18px", boxSizing: "border-box" }}>
+        <div style={{ width: "min(860px, 100%)", maxHeight: "92vh", overflowY: "auto", borderRadius: 18, border: "1px solid rgba(255,255,255,0.18)", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)", animation: "modalCardIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both", fontFamily: "system-ui, sans-serif", color: "#EAF0FF", background: "linear-gradient(180deg, #2F4E86 0%, #1F3864 100%)", padding: "16px 18px 18px", boxSizing: "border-box" }}>
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 12 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: "rgba(255,255,255,0.8)" }}>Repeat calendar · {src.title || "Untitled event"}</div>
@@ -5397,7 +5406,7 @@ function TeamEventsAssign({ config, updateConfig, team, locked, isMobile, onBack
       <div className="no-print pane-dark" style={{ ...styles.modalOverlay, zIndex: 1999990 }} onMouseDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
         <div style={{
           width: "min(1000px, 100%)", height: narrow ? "92vh" : "min(86vh, 760px)", borderRadius: 18, overflow: narrow ? "auto" : "hidden",
-          display: narrow ? "block" : "grid", gridTemplateColumns: "300px 1fr", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)",
+          display: narrow ? "block" : "grid", gridTemplateColumns: "300px 1fr", boxShadow: "0 30px 60px -15px rgba(0,0,0,0.6)", animation: "modalCardIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both",
           border: "1px solid rgba(255,255,255,0.18)", fontFamily: "system-ui, sans-serif", color: "#EAF0FF", background: "#1F3864",
         }}>
           {/* left: the event */}
@@ -9681,8 +9690,8 @@ const styles = {
   sheetTdTall: { padding: "13px 10px", border: "1px solid var(--lB7BFC9)", verticalAlign: "top" },
   sheetBand: { padding: "4px 8px", background: "var(--bB4C6E7)", color: "var(--t1F3864)", fontWeight: 700, fontSize: 11, border: "1px solid var(--l23211D)", textAlign: "center" },
 
-  modalOverlay: { position: "fixed", inset: 0, background: "rgba(20,18,14,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2000000, padding: 20, boxSizing: "border-box" },
-  modalCard: { background: "var(--bFFFFFF)", borderRadius: 16, maxWidth: 420, width: "100%", padding: "26px 26px 22px", boxShadow: "0 25px 50px -12px rgba(20,18,14,0.5)", fontFamily: "system-ui, sans-serif", animation: "popIn 0.14s ease-out", scrollbarGutter: "stable" },
+  modalOverlay: { position: "fixed", inset: 0, background: "rgba(20,18,14,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2000000, padding: 20, boxSizing: "border-box", animation: "modalOverlayIn 0.22s ease-out both" },
+  modalCard: { background: "var(--bFFFFFF)", borderRadius: 16, maxWidth: 420, width: "100%", padding: "26px 26px 22px", boxShadow: "0 25px 50px -12px rgba(20,18,14,0.5)", fontFamily: "system-ui, sans-serif", animation: "modalCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both", scrollbarGutter: "stable" },
   modalIconRow: { display: "flex", alignItems: "center", gap: 12, marginBottom: 12 },
   modalIconBadge: { width: 34, height: 34, borderRadius: "50%", background: "var(--bE5A430)", color: "#FFFFFF", fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
   modalTitle: { fontSize: 19, fontWeight: 700, color: "var(--t23211D)", fontFamily: "Georgia, serif" },
